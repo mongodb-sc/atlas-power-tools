@@ -5,6 +5,7 @@ All notable changes to **Atlas Scheduler** are documented in this file.
 ## [1.0.18]
 ### Fixed
 - An already-applied `pause` or `resume` rule inside the catch-up window suppressed every `scale` and `patch` rule on the same cluster in later runs, with no execution record. Conflict resolution now lets scale and patch run once the lifecycle rule is locked. A pending lifecycle rule still takes precedence.
+- The function source limit is now checked in UTF-8 bytes, which is what App Services enforces. The build and bundle-size test previously counted characters, so `runScheduler` passed locally at 99,981 characters but was rejected at 100,032 bytes. Region labels in `APP_SERVICES_REGIONS` use ASCII hyphens to bring it under the limit.
 
 ## [1.0.17]
 ### Fixed

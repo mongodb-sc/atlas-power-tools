@@ -10,13 +10,14 @@ const root = path.resolve(__dirname, '..');
 const pkg = require('../package.json');
 const { RUNTIME_FUNCTIONS } = require('../src/provisioning');
 const FUNCTIONS = RUNTIME_FUNCTIONS;
-const MAX_CHARS = 100000; // App Services limit on function source length
+const MAX_BYTES = 100000; // App Services limit on function source length, counted in UTF-8 bytes
 
 describe('built App Services function bundles', () => {
-  it('stays under the 100,000-character App Services source limit', () => {
+  it('stays under the 100,000-byte App Services source limit', () => {
     for (const name of FUNCTIONS) {
       const src = fs.readFileSync(path.join(root, 'atlas-app', 'functions', `${name}.js`), 'utf8');
-      assert.ok(src.length <= MAX_CHARS, `${name} is ${src.length} chars (limit ${MAX_CHARS}); run npm run build`);
+      const bytes = Buffer.byteLength(src, 'utf8');
+      assert.ok(bytes <= MAX_BYTES, `${name} is ${bytes} bytes (limit ${MAX_BYTES}); run npm run build`);
     }
   });
 
