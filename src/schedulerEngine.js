@@ -293,7 +293,7 @@ async function evaluateAndApplyClusterRules(ctx) {
 
       const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
       const activeBlackout = findActiveBlackout(now, config);
-      const resolved = resolveConflicts(matched);
+      const resolved = resolveConflicts(matched, (r) => lockSet[proj.id + ':' + cluster.name + ':' + r.name + ':' + (r.scheduledBucketKey || win.bucketKey)]);
 
       for (let r = 0; r < resolved.length; r++) {
         const rule = resolved[r];

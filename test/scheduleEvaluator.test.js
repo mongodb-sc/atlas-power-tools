@@ -71,6 +71,28 @@ describe('scheduleEvaluator', () => {
     assert.equal(resolved[0].action.instanceSize, 'M60');
   });
 
+  it('lets scale/patch run when the lifecycle rule in the catch-up window was already applied', () => {
+    const resume = {
+      name: 't28_resume',
+      source: 'tag:sched_t28_resume',
+      isPreset: false,
+      schedule: { type: 'ONCE', year: 2026, month: 12, day: 12, hour: 21, minute: 15 },
+      action: { type: 'resume' },
+      scheduledBucketKey: '2026-12-12T15:45'
+    };
+    const scale = {
+      name: 't31_tier',
+      source: 'tag:sched_t31_tier',
+      isPreset: false,
+      schedule: { type: 'ONCE', year: 2026, month: 12, day: 12, hour: 22, minute: 15 },
+      action: { type: 'scale', instanceSize: 'M200' },
+      scheduledBucketKey: '2026-12-12T16:45'
+    };
+    const locked = new Set(['t28_resume']);
+    assert.deepEqual(resolveConflicts([resume, scale], (r) => locked.has(r.name)).map((r) => r.name), ['t31_tier']);
+    assert.deepEqual(resolveConflicts([resume, scale]).map((r) => r.name), ['t28_resume']);
+  });
+
   it('generates chronological upcoming events for the next 7 days', () => {
     const rules = [
       {

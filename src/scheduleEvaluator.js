@@ -168,7 +168,7 @@ function shouldReplaceRule(candidate, existing) {
   return rulePriority(candidate) >= rulePriority(existing);
 }
 
-function resolveConflicts(matchedRules) {
+function resolveConflicts(matchedRules, isLocked) {
   if (!matchedRules || matchedRules.length <= 1) return matchedRules || [];
   const byCategory = {};
   for (let i = 0; i < matchedRules.length; i++) {
@@ -180,9 +180,9 @@ function resolveConflicts(matchedRules) {
       byCategory[cat] = r;
     }
   }
-  // Never combine pause/resume with scale/patch in the same tick; lifecycle wins if pause,
-  // or if resume, run resume first (scale/patch deferred to next tick once IDLE).
-  if (byCategory.lifecycle) {
+  // Never combine pause/resume with scale/patch in the same tick; a pending lifecycle rule wins
+  // and scale/patch wait for the next tick. An already-applied lifecycle rule must not block them.
+  if (byCategory.lifecycle && !(isLocked && isLocked(byCategory.lifecycle))) {
     return [byCategory.lifecycle];
   }
   const out = [];
