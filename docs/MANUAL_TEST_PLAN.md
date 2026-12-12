@@ -15,14 +15,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 27 |
+| Passed | 31 |
 | Partial Pass | 6 (`T10`, `T14`, `T20`, `T30`, `T31`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Untested | 0 |
 | Blocked / N/A | 0 |
-| Not started | 10 |
-| **Coverage** | **27 / 43 passed (63%), 6 partial (77% exercised)** |
+| Not started | 6 |
+| **Coverage** | **31 / 43 passed (72%), 6 partial (86% exercised)** |
 
 ---
 
@@ -55,10 +55,10 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Pass | 1.0.13, 1.0.16 | `sched_t21_autoscale_on = scale M10;autoscale M10-M30@ONCE 2026-12-11 23.05`; `sched_t21_autoscale_off = scale M10;autoscale off@ONCE 2026-12-12 00.05` | Autoscale on: run `run_1797010200002_9467` (2026-12-11 23:00 IST, 1.0.13) `applied`, `test-m10` autoscale M10-M30. Autoscale off: run `run_1797013800028_3088` (2026-12-12 00:00 IST, 1.0.16) `applied`, `errorCount: 0`, `test-m10` `autoScaling.compute.enabled: false`, `scaleDownEnabled: false`. Preview only (in-memory tags, not applied): `disk 20` → `diskSizeGB` 20; `nodes 5` → electable 3 → 5; `region AP_SOUTH_1` applies to the AP_SOUTH_1 config; `region US_EAST_1` is a no-op |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Pass | 1.0.17 | `sched_t22_analytics = scale analytics M20@ONCE 2026-12-12 01.05` | Added 1 `M10` analytics node in `AP_SOUTH_1` on `test-m10`. Run `run_1797017400003_7303` (2026-12-12 01:00 IST, 1.0.17) `applied` `Scale analytics tier to M20`; `test-m10` analytics scaled `M10` → `M20` while electable stayed `M10` |
 | `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Pass | 1.0.17 | `sched_t23_search = scale search +1@ONCE 2026-12-12 00.50` | Added 2 `S20_HIGHCPU_NVME` dedicated Search nodes on `test-m10`. Run `run_1797016500005_7708` (2026-12-12 00:45 IST, 1.0.17) `applied` `Scale search tier to S30_HIGHCPU_NVME`; Search deployment reached `IDLE` at `S30_HIGHCPU_NVME` × 2. Search deployment deleted afterward |
-| `T24` | P1 | 5 — Lifecycle | Live `pause` (`ONCE ...@pause`) & paused-cluster guardrail (scale/patch while paused skipped) | Not started | — | — | — |
-| `T25` | P1 | 5 — Lifecycle | Live `resume` (`ONCE ...@resume`) & verify cluster returns to `IDLE` | Not started | — | — | — |
-| `T26` | P2 | 5 — Lifecycle | Post-resume 60-minute pause cooldown handled gracefully without crashing run | Not started | — | — | — |
-| `T27` | P1 | 5 — Lifecycle | Arbitrary dot-path `patch` (e.g., `diskWarmingMode` / `backupEnabled`) & named `preset` | Not started | — | — | — |
+| `T24` | P1 | 5 — Lifecycle | Live `pause` (`ONCE ...@pause`) & paused-cluster guardrail (scale/patch while paused skipped) | Pass | 1.0.17 | `sched_t24_pause = pause@ONCE 2026-12-12 10.50`; `sched_t24_scale_while_paused = scale M20@ONCE 2026-12-12 11.05` | 10:45 IST run `run_1797052500017_9127` applied `Pause cluster` (`test-m10` reached `IDLE`, `paused: true`). 11:00 IST run `run_1797053412726_6522` skipped `t24_scale_while_paused` with `Cluster is paused; resume cluster before scaling or patching` |
+| `T25` | P1 | 5 — Lifecycle | Live `resume` (`ONCE ...@resume`) & verify cluster returns to `IDLE` | Pass | 1.0.17 | `sched_t25_resume = resume@ONCE 2026-12-12 11.20` | 11:15 IST run `run_1797054300011_6534` applied `Resume cluster` (`actionsApplied: 1`); `test-m10` returned to `IDLE` with `paused: false` |
+| `T26` | P2 | 5 — Lifecycle | Post-resume 60-minute pause cooldown handled gracefully without crashing run | Pass | 1.0.17 | `sched_t26_cooldown = pause@ONCE 2026-12-12 11.35` | 11:30 IST run `run_1797055200080_7701` caught Atlas 400 `Recently resumed clusters must remain running for 60 minutes to process all queued maintenance`, audited `status: error` cleanly, sent Google Chat summary, and did not crash |
+| `T27` | P1 | 5 — Lifecycle | Arbitrary dot-path `patch` (e.g., `diskWarmingMode` / `backupEnabled`) & named `preset` | Pass | 1.0.17 | `sched_t27_patch = patch backupEnabled true@ONCE 2026-12-12 11.50` | 11:45 IST run `run_1797056100013_4303` applied `Patch cluster parameters (backupEnabled)`; `test-m10` `backupEnabled` changed `false` → `true` (`IDLE`). Named `preset` expansion also verified in `T15` |
 | `T28` | P1 | 6 — Cleanup | `autoCleanupOneTimeTags: true` removes expired `sched_*` `ONCE` tags on `IDLE` cluster, keeps others | Not started | — | — | — |
 | `T29` | P2 | 6 — Cleanup | `autoCleanupOneTimeTags: false` preserves expired `ONCE` tags (Terraform/IaC mode) | Not started | — | — | — |
 | `T30` | P1 | 7 — Security | `blockedPatchPaths` (`terminationProtectionEnabled false`, `paused` in patch, disabling backups) | Partial Pass | 1.0.11 | `sched_t30_blocked = patch terminationProtectionEnabled false@DAILY 23.15` | Preview (`dryRun` on): `patch terminationProtectionEnabled false` flagged `Patch path ... blocked by security policy` with `isCurrentlyNoOp: true` and empty diff. `paused` and `backupEnabled` paths and `runScheduler` enforcement not yet run |
@@ -358,6 +358,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-12 11:46 | `T24`, `T25`, `T26`, `T27` | Pass | Phase 5 complete on 1.0.17. `T24`: 10:45 IST `run_1797052500017_9127` paused `test-m10`; 11:00 IST `run_1797053412726_6522` skipped `scale M20` while paused. `T25`: 11:15 IST `run_1797054300011_6534` resumed `test-m10` to `IDLE`. `T26`: 11:30 IST `run_1797055200080_7701` caught Atlas 60-min pause cooldown 400 cleanly. `T27`: 11:45 IST `run_1797056100013_4303` applied `patch backupEnabled true`. Restored `dryRun: true` (draft `6b1ce6d11f748581e1d6a2a2`) and `backupEnabled: false` afterward |
 | 2026-12-12 10:00 | `T42` | Pass | Removed analytics node (`nodeCount: 0`) on `test-m10`. Armed `sched_t42_catchup = scale M20@ONCE 2026-12-12 09.20` (25 min in the past, inside `catchUpWindowMinutes: 60`). 09:45 IST run `run_1797048900039_7405` (1.0.17) caught up (`isCatchUp: true`, `scheduledBucketKey: 2026-12-12T03:45`, `applied`, scaled `test-m10` M10 → M20) and wrote the bucket lock. 10:00 IST run `run_1797049800525_7109` did not retry (`actionsApplied: 0`, execution count 1). Phase 4 complete; restored `dryRun: true` and scaled `test-m10` back to `M10` |
 | 2026-12-12 01:00 | `T22`, `T23` | Pass | Provisioned 1 `M10` analytics node and 2 `S20_HIGHCPU_NVME` dedicated Search nodes on `test-m10`. `T23`: 00:45 IST run `run_1797016500005_7708` (1.0.17) applied `scale search +1` (`S20_HIGHCPU_NVME` → `S30_HIGHCPU_NVME`, reached `IDLE`; Search deployment deleted afterward). `T22`: 01:00 IST run `run_1797017400003_7303` (1.0.17) applied `scale analytics M20` (`M10` → `M20` while electable stayed `M10`) |
 | 2026-12-12 00:00 | `T21` | Pass | 1.0.16 deployed (draft `6b1c3e5a57a2ecd8e0b824e8`, 23:48 IST) after 1.0.15 failed the 23:45 IST off run (`run_1797012900031_6923`) with Atlas 400 `max instance size must be unset when auto-scaling is disabled`. 00:00 IST run `run_1797013800028_3088` applied `t21_autoscale_off` (`errorCount: 0`); `test-m10` `autoScaling.compute.enabled: false`, `scaleDownEnabled: false`. Preview checks for `disk`, `nodes`, and `region` passed earlier (not applied live) |
