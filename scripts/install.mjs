@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createPrompter } = require('../src/prompt');
-const { DEFAULT_CONFIG, APP_SERVICES_REGIONS, OUTBOUND_IP_DOCS_URL } = require('../src/constants');
+const { DEFAULT_CONFIG, OUTBOUND_IP_DOCS_URL } = require('../src/constants');
+const { APP_SERVICES_REGIONS } = require('../src/regions');
 const {
   intersectAppAndM0Regions,
   findNearestM0Region,

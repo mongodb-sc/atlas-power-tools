@@ -2,6 +2,12 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.19]
+### Fixed
+- The daily digest lock was only found when it fell inside the catch-up window. After a digest was sent, a later run on the same local date could send a second digest if the digest hour or timezone changed (seen during the 2026-12-12 config incident). The `daily_digest:YYYY-MM-DD` key is now checked explicitly, like the client-secret reminder lock.
+### Changed
+- `APP_SERVICES_REGIONS` moved from `src/constants.js` to `src/regions.js`. Only the installer uses it, so the runtime function bundles no longer carry it.
+
 ## [1.0.18]
 ### Fixed
 - An already-applied `pause` or `resume` rule inside the catch-up window suppressed every `scale` and `patch` rule on the same cluster in later runs, with no execution record. Conflict resolution now lets scale and patch run once the lifecycle rule is locked. A pending lifecycle rule still takes precedence.

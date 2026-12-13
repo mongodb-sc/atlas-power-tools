@@ -115,6 +115,32 @@ describe('schedulerEngine', () => {
     assert.equal(api.patches.length, 1);
   });
 
+  it('sends the daily digest once per local date, even when its lock sits outside the catch-up window', async () => {
+    const config = { dryRun: false, windowMinutes: 15, catchUpWindowMinutes: 60, defaultTimezone: 'UTC', dailyDigestEnabled: true, dailyDigestHour: 9, webhookMode: 'actions_and_errors' };
+    const run = async function (stateStore) {
+      const digests = [];
+      await runScheduler({
+        api: createMockApi([{ id: 'p1', name: 'Staging' }], { p1: [] }),
+        stateStore: stateStore,
+        config: config,
+        presets: {},
+        now: new Date('2026-12-10T09:00:30Z'),
+        webhookUrl: 'https://example.test/hook',
+        notificationWorker: async function (p) {
+          if (p.type === 'daily_digest') digests.push(p);
+          return { sent: true };
+        }
+      });
+      return digests;
+    };
+
+    const earlierLock = createMockStateStore();
+    earlierLock.locks['daily_digest:2026-12-10'] = '2026-12-10T03:30';
+    assert.equal((await run(earlierLock)).length, 0);
+
+    assert.equal((await run(createMockStateStore())).length, 1);
+  });
+
   it('prunes expired audit state after each run and reports pruning failures as warnings', async () => {
     const api = createMockApi([{ id: 'p1', name: 'Staging' }], { p1: [] });
     const stateStore = createMockStateStore();

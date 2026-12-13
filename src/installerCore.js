@@ -1,6 +1,6 @@
 'use strict';
 
-const { APP_SERVICES_REGIONS } = require('./constants');
+const { APP_SERVICES_REGIONS } = require('./regions');
 
 function haversineKm(lat1, lon1, lat2, lon2) {
   const toRad = function (deg) { return (deg * Math.PI) / 180; };

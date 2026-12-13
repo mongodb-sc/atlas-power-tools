@@ -547,14 +547,14 @@ async function runScheduler(opts) {
   const secretPad = function (n) { return n < 10 ? '0' + n : String(n); };
   const secretDateKey = secretLocal.year + '-' + secretPad(secretLocal.month) + '-' + secretPad(secretLocal.day);
   const secretLockKey = 'client_secret_expiry:' + secretDateKey;
+  const digestTarget =
+    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
   const existingLocks = stateStore
-    ? await stateStore.getExistingLockKeys(catchUpBuckets, [secretLockKey])
+    ? await stateStore.getExistingLockKeys(catchUpBuckets, [secretLockKey].concat(digestTarget ? [digestTarget.lockKey] : []))
     : [];
   const lockSet = {};
   for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
 
-  const digestTarget =
-    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
   const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
   const digestEvents = [];
 
