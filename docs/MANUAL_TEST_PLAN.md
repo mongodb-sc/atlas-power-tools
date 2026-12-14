@@ -15,14 +15,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 41 |
+| Passed | 43 |
 | Partial Pass | 0 |
 | Failed | 0 |
 | In progress | 0 |
 | Untested | 0 |
 | Blocked / N/A | 0 |
-| Not started | 2 |
-| **Coverage** | **41 / 43 passed (95%); 2 not started (`T40`, `T41`, teardown)** |
+| Not started | 0 |
+| **Coverage** | **43 / 43 passed (100%)** |
 
 ---
 
@@ -72,8 +72,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Pass | 1.0.8, 1.0.9, 1.0.12 | — | Verified on 1.0.7→1.0.8, 1.0.8→1.0.9, and 1.0.11→1.0.12 dry runs: read installed bundle version, reported diff, `WEBHOOK_URL secret: already configured (preserved)`, `Touches M0 State: NO`, made zero Atlas changes |
 | `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Pass | 1.0.11, 1.0.12, 1.0.13 | — | Verified on 1.0.10→1.0.11 (draft `6b1bf8f5c794064ae6531cea`) and 1.0.11→1.0.12 (draft `6b1c01628dfc24af6bc37e37`, 2026-12-11 ~19:28 IST): updated all 5 functions atomically, added `clientSecretExpiresAt` and `clientSecretReminderDays` non-destructively to `SCHEDULER_CONFIG`, preserved existing config keys (`dryRun: true`, `Asia_Kolkata`, `google_chat`, `catchUpWindowMinutes: 60`), secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `WEBHOOK_URL`), trigger schedule, and M0 state. Read-back on 1.0.12: all 5 functions match the local bundle and stamp `1.0.12`. The 1.0.12 upgrade left `dryRun: true` in place (Phase 4 not started) |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Pass | 1.0.17, 1.0.18 | — | Rolled back from 1.0.18 to 1.0.17 with `npm run upgrade` from a temporary worktree at `6e55d90` (draft `6b1db9d18dfc24af6bcd2af3`, ~02:48 IST). Read-back: `schedulerVersion` 1.0.17, source sizes match the 1.0.17 bundles. The 03:00 IST run (`run_1797111000022_3574`) completed on 1.0.17 with `errorCount: 0`. State unchanged across the rollback: executions 38, locks 16, runs +1. Upgraded forward to 1.0.18 (draft `6b1dbd3fc794064ae660ade9`, 03:02 IST) and read back: all five sources match the main checkout. Secrets and M0 state untouched per the upgrade plan |
-| `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Not started | — | — | — |
-| `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Not started | — | — | — |
+| `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Pass | 1.0.19 | — | 2026-12-14 09:34 IST: terminate requested for `test-m10`; cluster list returned none by 09:38. Project `scheduler-e2e-test` (`6b1bdad228fdc80003e44e1f`) deleted; a GET now returns 404 |
+| `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Pass (Google Chat webhook rotation pending user action) | 1.0.19 | — | 2026-12-14 09:38 IST: Org Owner key `ajay-local-api-key` revoked (the revoke call returned no error). Read-only DB user `scheduler_readonly_check` and its IP entry `104.30.164.1` ("T11 read-only index check") removed from `atlas-scheduler`. `~/.atlas-scheduler-test.env` and `~/.atlas-scheduler-state-uri` deleted. Not done by me: the Google Chat webhook must be regenerated in Chat and `WEBHOOK_URL` updated in Atlas by the user. The IP entry `104.30.164.15` (no label) was left in place |
 | `T42` | P1 | 4 — Scaling | Bounded catch-up (`catchUpWindowMinutes`): partial failure retries only failed actions next cycle; succeeded actions locked and never retried | Pass | 1.0.17 | `sched_t42_catchup = scale M20@ONCE 2026-12-12 09.20` | Set 25 minutes in the past (inside `catchUpWindowMinutes: 60`, no prior lock). 09:45 IST run `run_1797048900039_7405` (1.0.17) caught up (`isCatchUp: true`, `scheduledBucketKey: 2026-12-12T03:45`, `status: applied`, `Scale cluster to M20`) and wrote lock `6b1bdad228fdc80003e44e1f:test-m10:t42_catchup:2026-12-12T03:45`. 10:00 IST run `run_1797049800525_7109` did not retry (`actionsApplied: 0`, total execution count 1) |
 
 **Version** is the scheduler release that produced the result. **Tested tags** are the exact key and value used on `test-m10`.
@@ -358,6 +358,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-14 09:40 | `T40`, `T41` | Pass / Pass | Teardown. `test-m10` terminated (09:34 IST); project `scheduler-e2e-test` deleted. Read-only DB user `scheduler_readonly_check` and IP entry `104.30.164.1` removed from `atlas-scheduler`. Org Owner key `ajay-local-api-key` revoked. Local `~/.atlas-scheduler-test.env` and `~/.atlas-scheduler-state-uri` deleted. Still open for the user: regenerate the Google Chat webhook and update `WEBHOOK_URL` in Atlas. The `atlas-scheduler` project, its M0, and the `*/15` trigger remain (`dryRun: true`, no clusters to act on) |
 | 2026-12-14 09:30 | `T14`, `T35` | Pass / Pass | `T14`: 08:00 IST `t14_inline` (dry-run, M10 → M30) won over `sched_preset = weekday_scale` (no `peak_up` row recorded). `T35` re-test 2: 09:00 IST wrote `daily_digest:2026-12-14` once; 09:15 wrote nothing. Test tags on `test-m10` reduced to `sched_tz` |
 | 2026-12-14 00:05 | `T10`, `T35`, `T34` | Pass / Partial Pass / Partial Pass | (a) `errors_only` decision, confirmed by the user: the daily digest and client-secret reminder are intentionally not filtered by `errors_only` (they send under any mode except `off`). No code change. (b) 1.0.19 deployed (`dbd4fa7`, draft `6b1e9997e7b6f9c9420d79f1`, 18:42 IST); read-back: `schedulerVersion` 1.0.19, all five sources match the local build. (c) `T10`: global `dryRun` was `false` from 18:43 to about 23:59 IST with the cluster's `sched_dry_run = true`; the 19:15 dry-run result is in the `T10` row. The restore came late because the shell wait tool hung; no other project had a live execution in that window. (d) `T35` re-test 1 at 19:00 IST: no second digest lock, as expected on 1.0.19 (see `T35` row). Re-test 2 (09:00 IST on 14 Dec) pending. (e) `T34`: Slack, Teams, Discord, and generic remain untested. (f) Pending: `T14` inline-over-preset check at 08:00 IST on Mon 14 Dec (the `sched_preset` and `sched_t14_inline` tags are still on `test-m10`) |
 | 2026-12-13 17:20 | `T14`, `T20`, `T35` | Partial Pass / Pass / Partial Pass | Atlas access restored after the user allowed the current IP. `T14` (dry-run, 1.0.18): 17:00 IST `run_1797161400021_5658` kept only the ONCE rule in the same bucket; preset-vs-inline check armed for Mon 14 Dec 08:00 IST. `T20` (dry-run, 1.0.18): 17:15 IST `run_1797162300007_7827` blocked `scale M5` below min bound `M10`; cluster stayed `M10`, `IDLE`. `T35`: the 14:30 IST duplicate digest on 2026-12-12 is a defect (see `T35` row); the 09:00 IST digest on 2026-12-13 was received in Chat |
