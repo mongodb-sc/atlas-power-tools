@@ -22,7 +22,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Untested | 0 |
 | Blocked / N/A | 0 |
 | Not started | 2 |
-| **Coverage** | **41 / 43 passed (95%), 0 partial (95% exercised)** |
+| **Coverage** | **41 / 43 passed (95%); 2 not started (`T40`, `T41`, teardown)** |
 
 ---
 
