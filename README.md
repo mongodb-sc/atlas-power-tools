@@ -46,7 +46,7 @@ The installer will:
 
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
 2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
-3. Deploy the 5 modular Atlas Functions (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Missed or failed actions are automatically retried within `catchUpWindowMinutes` (default `60` minutes; already-succeeded actions are locked per cluster and never retried). Expired `sched_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`) once past the catch-up window.
+3. Deploy the 5 modular Atlas Functions (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Missed or failed actions are automatically retried within `catchUpWindowMinutes` (default `60` minutes; already-succeeded actions are locked per cluster and never retried). Expired `schd_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`) once past the catch-up window.
 4. Bulk-add the region's Atlas Functions outbound IPs to the runtime Service Account's API access list, and print them plus the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)). If the add fails, the installer exits non-zero and prints a `curl` command to add them yourself.
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
@@ -73,29 +73,29 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 
 | Tag Key | Example Value | Description |
 |---|---|---|
-| `sched_tz` | `America_New_York`, `Asia_Kolkata`, `UTC+05.30` | Cluster schedule timezone (default: `UTC`) |
-| `sched_enabled` | `true` / `false` | Kill switch for scheduling on this cluster |
-| `sched_dry_run` | `true` / `false` | Per-cluster dry-run override |
-| `sched_preset` | `weekday_dev` | Attach named profile(s) from `SCHEDULER_PRESETS` |
-| `sched_snooze_until` | `2026-12-26 00.00` | Temporarily pause all scheduled actions on this cluster until the given date/time |
-| `sched_min_tier` / `sched_max_tier` | `M20` / `M60` | Per-cluster min/max base tier bounds (falls back to cluster auto-scaling bounds if omitted) |
-| `sched_analytics_min_tier` / `sched_analytics_max_tier` | `M10` / `M40` | Per-cluster min/max analytics tier bounds (falls back to analytics auto-scaling bounds if omitted) |
+| `schd_tz` | `America_New_York`, `Asia_Kolkata`, `UTC+05.30` | Cluster schedule timezone (default: `UTC`) |
+| `schd_enabled` | `true` / `false` | Kill switch for scheduling on this cluster |
+| `schd_dry_run` | `true` / `false` | Per-cluster dry-run override |
+| `schd_preset` | `weekday_dev` | Attach named profile(s) from `SCHEDULER_PRESETS` |
+| `schd_snooze_until` | `2026-12-26 00.00` | Temporarily pause all scheduled actions on this cluster until the given date/time |
+| `schd_min_tier` / `schd_max_tier` | `M20` / `M60` | Per-cluster min/max base tier bounds (falls back to cluster auto-scaling bounds if omitted) |
+| `schd_analytics_min_tier` / `schd_analytics_max_tier` | `M10` / `M40` | Per-cluster min/max analytics tier bounds (falls back to analytics auto-scaling bounds if omitted) |
 
-### Rule Tags (`sched_<ruleName>` = `<action>@<when>`)
+### Rule Tags (`schd_<ruleName>` = `<action>@<when>`)
 
 | Use Case | Tag Key | Tag Value |
 |---|---|---|
-| Pause weekdays at 8 PM | `sched_night_off` | `pause@MON-FRI 20.00` |
-| Resume weekdays at 7:30 AM | `sched_morning_on` | `resume@MON-FRI 07.30` |
-| Scale up for business hours | `sched_peak_up` | `scale M40;autoscale M20-M60@MON-FRI 08.30` |
-| Scale down after hours | `sched_peak_down` | `scale M10;autoscale off@MON-FRI 18.00` |
-| Scale up by relative tier steps | `sched_step_up` | `scale +2@MON-FRI 08.30` *(or `@scale up 2`)* |
-| Scale down by relative tier steps | `sched_step_down` | `scale -2@MON-FRI 18.00` *(or `@scale down 2`)* |
-| Scale analytics tier only (absolute) | `sched_an_peak` | `scale analytics_tier M40@MON-FRI 07.00` |
-| Scale analytics tier only (relative) | `sched_an_off` | `scale analytics_tier -1@MON-FRI 19.00` *(or `analytics -1`)* |
-| Scale dedicated Atlas Search nodes | `sched_search_up` | `scale search +1;search_nodes 4@MON-FRI 08.00` *(or `search S30_HIGHCPU_NVME`)* |
-| One-time launch boost | `sched_launch` | `scale M60;disk 500@ONCE 2026-12-25 06.00 UTC` |
-| Apply named JSON preset | `sched_custom` | `preset weekday_scale@SAT 03.00` |
+| Pause weekdays at 8 PM | `schd_night_off` | `pause@MON-FRI 20.00` |
+| Resume weekdays at 7:30 AM | `schd_morning_on` | `resume@MON-FRI 07.30` |
+| Scale up for business hours | `schd_peak_up` | `scale M40;autoscale M20-M60@MON-FRI 08.30` |
+| Scale down after hours | `schd_peak_down` | `scale M10;autoscale off@MON-FRI 18.00` |
+| Scale up by relative tier steps | `schd_step_up` | `scale +2@MON-FRI 08.30` *(or `@scale up 2`)* |
+| Scale down by relative tier steps | `schd_step_down` | `scale -2@MON-FRI 18.00` *(or `@scale down 2`)* |
+| Scale analytics tier only (absolute) | `schd_an_peak` | `scale analytics_tier M40@MON-FRI 07.00` |
+| Scale analytics tier only (relative) | `schd_an_off` | `scale analytics_tier -1@MON-FRI 19.00` *(or `analytics -1`)* |
+| Scale dedicated Atlas Search nodes | `schd_search_up` | `scale search +1;search_nodes 4@MON-FRI 08.00` *(or `search S30_HIGHCPU_NVME`)* |
+| One-time launch boost | `schd_launch` | `scale M60;disk 500@ONCE 2026-12-25 06.00 UTC` |
+| Apply named JSON preset | `schd_custom` | `preset weekday_scale@SAT 03.00` |
 
 > **Sharded clusters:** Symmetric sharded clusters (`SHARDED`) are supported automatically — scaling applies uniformly across all shards. Asymmetric shard scaling is intentionally excluded in Phase 1 so clusters remain editable in the Atlas UI.
 >
@@ -157,4 +157,4 @@ This project is inspired by [wbleonard/atlas-cluster-automation-v2](https://gith
 
 ## Terraform / IaC Note
 
-If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs, tags] }` on scheduled clusters. Without `tags`, the next apply puts back the expired `sched_*` one-time tags the scheduler removed. Set `autoCleanupOneTimeTags: false` instead if Terraform should keep owning those tags.
+If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs, tags] }` on scheduled clusters. Without `tags`, the next apply puts back the expired `schd_*` one-time tags the scheduler removed. Set `autoCleanupOneTimeTags: false` instead if Terraform should keep owning those tags.

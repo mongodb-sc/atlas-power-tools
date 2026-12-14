@@ -22,13 +22,13 @@ describe('scheduleEvaluator', () => {
     const rules = [
       {
         name: 'morning_scale',
-        source: 'tag:sched_morning_scale',
+        source: 'tag:schd_morning_scale',
         schedule: { type: 'DOW', daysOfWeek: [4], hour: 8, minute: 5 }, // Thursday
         action: { type: 'scale', instanceSize: 'M30' }
       },
       {
         name: 'evening_pause',
-        source: 'tag:sched_evening_pause',
+        source: 'tag:schd_evening_pause',
         schedule: { type: 'DAILY', hour: 20, minute: 0 },
         action: { type: 'pause' }
       }
@@ -51,14 +51,14 @@ describe('scheduleEvaluator', () => {
       },
       {
         name: 'tag_scale',
-        source: 'tag:sched_tag_scale',
+        source: 'tag:schd_tag_scale',
         isPreset: false,
         schedule: { type: 'DAILY', hour: 8, minute: 0 },
         action: { type: 'scale', instanceSize: 'M30' }
       },
       {
         name: 'once_scale',
-        source: 'tag:sched_once_scale',
+        source: 'tag:schd_once_scale',
         isPreset: false,
         schedule: { type: 'ONCE', year: 2026, month: 12, day: 10, hour: 8, minute: 0 },
         action: { type: 'scale', instanceSize: 'M60' }
@@ -74,7 +74,7 @@ describe('scheduleEvaluator', () => {
   it('lets scale/patch run when the lifecycle rule in the catch-up window was already applied', () => {
     const resume = {
       name: 't28_resume',
-      source: 'tag:sched_t28_resume',
+      source: 'tag:schd_t28_resume',
       isPreset: false,
       schedule: { type: 'ONCE', year: 2026, month: 12, day: 12, hour: 21, minute: 15 },
       action: { type: 'resume' },
@@ -82,7 +82,7 @@ describe('scheduleEvaluator', () => {
     };
     const scale = {
       name: 't31_tier',
-      source: 'tag:sched_t31_tier',
+      source: 'tag:schd_t31_tier',
       isPreset: false,
       schedule: { type: 'ONCE', year: 2026, month: 12, day: 12, hour: 22, minute: 15 },
       action: { type: 'scale', instanceSize: 'M200' },
@@ -97,13 +97,13 @@ describe('scheduleEvaluator', () => {
     const rules = [
       {
         name: 'night_off',
-        source: 'tag:sched_night_off',
+        source: 'tag:schd_night_off',
         schedule: { type: 'MON-FRI', daysOfWeek: [1, 2, 3, 4, 5], hour: 20, minute: 0 },
         action: { type: 'pause' }
       },
       {
         name: 'one_time_boost',
-        source: 'tag:sched_one_time_boost',
+        source: 'tag:schd_one_time_boost',
         schedule: { type: 'ONCE', year: 2026, month: 12, day: 12, hour: 10, minute: 0 },
         action: { type: 'scale', instanceSize: 'M50' }
       }

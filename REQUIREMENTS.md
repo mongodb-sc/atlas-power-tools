@@ -68,12 +68,12 @@ All tag keys and values strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-
 ### 5.1 Cluster Control Tags
 | Tag Key | Example Value | Purpose |
 |---|---|---|
-| `sched_enabled` | `true` / `false` | Optional kill-switch (defaults to `true` when any `sched_*` rule tag exists). |
-| `sched_tz` | `America_New_York`, `Europe_London`, `Asia_Kolkata`, `UTC+05.30`, `UTC` | Cluster timezone (IANA zones use `_` instead of `/` with built-in pure-JS DST rules). Default: `UTC`. |
-| `sched_dry_run` | `true` / `false` | Per-cluster dry-run override. |
-| `sched_preset` | `weekday_dev` or `weekday_dev;weekend_backup` | Attaches named schedule profiles from Atlas Value `SCHEDULER_PRESETS`. |
+| `schd_enabled` | `true` / `false` | Optional kill-switch (defaults to `true` when any `schd_*` rule tag exists). |
+| `schd_tz` | `America_New_York`, `Europe_London`, `Asia_Kolkata`, `UTC+05.30`, `UTC` | Cluster timezone (IANA zones use `_` instead of `/` with built-in pure-JS DST rules). Default: `UTC`. |
+| `schd_dry_run` | `true` / `false` | Per-cluster dry-run override. |
+| `schd_preset` | `weekday_dev` or `weekday_dev;weekend_backup` | Attaches named schedule profiles from Atlas Value `SCHEDULER_PRESETS`. |
 
-### 5.2 Inline Rule Tags (`sched_<ruleName>`)
+### 5.2 Inline Rule Tags (`schd_<ruleName>`)
 Format: `<action>@<when>`
 
 - **Schedule (`<when>`):** (24h time uses `HH.MM`; parser also tolerates `HH:MM`)
@@ -95,8 +95,8 @@ Format: `<action>@<when>`
     - Compute auto-scaling: `scale M20;autoscale M10-M60` or `scale M10;autoscale off`
     - Optional region filter: `scale M40;region US_EAST_1`
   - **Control Tags for Snooze & Scale Bounds:**
-    - `sched_snooze_until` = `YYYY-MM-DD HH.MM [TZ]` — temporarily pauses all scheduled mutations on that cluster until the specified time (plus org-wide `blackoutWindows: [{ start, end, reason }]` in `SCHEDULER_CONFIG`).
-    - `sched_min_tier` / `sched_max_tier` and `sched_analytics_min_tier` / `sched_analytics_max_tier` — per-cluster min/max tier bounds; when omitted, automatically inherits the cluster's existing `autoScaling.compute` / `analyticsAutoScaling.compute` min/max bounds (still capped by org-wide `maxInstanceSize`).
+    - `schd_snooze_until` = `YYYY-MM-DD HH.MM [TZ]` — temporarily pauses all scheduled mutations on that cluster until the specified time (plus org-wide `blackoutWindows: [{ start, end, reason }]` in `SCHEDULER_CONFIG`).
+    - `schd_min_tier` / `schd_max_tier` and `schd_analytics_min_tier` / `schd_analytics_max_tier` — per-cluster min/max tier bounds; when omitted, automatically inherits the cluster's existing `autoScaling.compute` / `analyticsAutoScaling.compute` min/max bounds (still capped by org-wide `maxInstanceSize`).
   - **Arbitrary Cluster Parameters (dot-path `PATCH`, subject to security policy):**
     - `patch diskWarmingMode FULLY_WARMED`
   - **Named Patch Preset:** `preset <presetName>` (references a raw Atlas Admin API v2 `PATCH` JSON object in `SCHEDULER_PRESETS`).
@@ -108,7 +108,7 @@ Format: `<action>@<when>`
 - **Bucketed Time-Window Evaluation & Bounded Catch-Up:** Evaluates discrete buckets (e.g., `[08:00, 08:15)`) plus a configurable lookback window (`SCHEDULER_CONFIG.catchUpWindowMinutes`, default `60`, set `0` to disable). Locks are keyed by each rule's scheduled bucket (`projectId:clusterName:ruleName:scheduledBucketKey`) and persisted immediately after each cluster succeeds. If a cycle partially fails (e.g., 3 of 5 clusters succeed and 2 fail via API error, unhandled exception, or timeout), the next cycle automatically retries **only** the failed/missed actions; already-succeeded actions are locked and never retried. Across different buckets in the catch-up window, a newer scheduled rule in the same category supersedes an older missed one.
 - **Precedence:**
   1. `ONCE` rules override recurring rules in the same bucket.
-  2. Inline cluster tags override `sched_preset` profile rules of the same action type.
+  2. Inline cluster tags override `schd_preset` profile rules of the same action type.
   3. Non-conflicting parameter patches merge into one `PATCH`; `pause`/`resume` is never combined with other mutations in the same API call.
 - **Atlas Guardrails:**
   - **No-op detection:** Skips `PATCH` if live cluster already matches desired state.
@@ -120,7 +120,7 @@ Format: `<action>@<when>`
     - **Scale Down (Capacity Error):** Never scales lower than requested; instead steps back up 1 tier at a time toward the starting tier (e.g., 3 tiers down → 2 tiers down → 1 tier down) to preserve partial cost savings, stopping before returning to the starting tier.
     - **Scale Down (Invalid Regional Tier):** If the target tier is not available in the region (e.g., `M100`), automatically skips down to the next valid lower tier (e.g., `M80`).
     - All fallback attempts are recorded in `executions.fallbackAttempts`.
-  - **Auto-Cleanup of Expired `ONCE` Tags:** On by default (`autoCleanupOneTimeTags: true`). Removes only expired `sched_*` one-time rule tags that have aged past `catchUpWindowMinutes`, and only while the cluster is `IDLE` and the run is not a dry run. Set it to `false` when Terraform or another IaC tool owns cluster tags, or the next apply will put the removed tags back.
+  - **Auto-Cleanup of Expired `ONCE` Tags:** On by default (`autoCleanupOneTimeTags: true`). Removes only expired `schd_*` one-time rule tags that have aged past `catchUpWindowMinutes`, and only while the cluster is `IDLE` and the run is not a dry run. Set it to `false` when Terraform or another IaC tool owns cluster tags, or the next apply will put the removed tags back.
   - **Multi-Channel Notifications & Daily 9 AM 24h Digest:** Supports Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks (`WEBHOOK_URL` secret + `SCHEDULER_CONFIG.webhookChannel`). Sends a daily digest at `dailyDigestHour` (default `9:00`) in `SCHEDULER_CONFIG.defaultTimezone` listing all scheduled events for the next 24 hours (idempotent via daily lock). Installer prompts for default timezone and notification channel (with Skip option).
   - **Fault Isolation:** Errors on one cluster are logged/audited without stopping other clusters.
 

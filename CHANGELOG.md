@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.20]
+### Changed
+- Cluster tag prefix renamed from `sched_` to `schd_` across the parser, tests, bundles, and documentation (`schd_tz`, `schd_enabled`, `schd_dry_run`, `schd_preset`, `schd_snooze_until`, `schd_min_tier`, `schd_max_tier`, `schd_analytics_min_tier`, `schd_analytics_max_tier`, and `schd_<ruleName>`).
+
 ## [1.0.19]
 ### Fixed
 - The daily digest lock was only found when it fell inside the catch-up window. After a digest was sent, a later run on the same local date could send a second digest if the digest hour or timezone changed (seen during the 2026-12-12 config incident). The `daily_digest:YYYY-MM-DD` key is now checked explicitly, like the client-secret reminder lock.

@@ -77,8 +77,8 @@ describe('schedulerEngine', () => {
             paused: false,
             diskSizeGB: 40,
             tags: [
-              { key: 'sched_tz', value: 'UTC' },
-              { key: 'sched_up', value: 'scale M30@MON-FRI 08.00' }
+              { key: 'schd_tz', value: 'UTC' },
+              { key: 'schd_up', value: 'scale M30@MON-FRI 08.00' }
             ],
             replicationSpecs: [
               {
@@ -170,7 +170,7 @@ describe('schedulerEngine', () => {
             name: 'dev-1',
             stateName: 'IDLE',
             paused: false,
-            tags: [{ key: 'sched_off', value: 'pause@DAILY 20.00' }],
+            tags: [{ key: 'schd_off', value: 'pause@DAILY 20.00' }],
             replicationSpecs: [
               { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', electableSpecs: { instanceSize: 'M10' } }] }
             ]
@@ -201,8 +201,8 @@ describe('schedulerEngine', () => {
             stateName: 'IDLE',
             paused: true,
             tags: [
-              { key: 'sched_up', value: 'scale M30@MON-FRI 08.00' },
-              { key: 'sched_bad', value: 'BROKEN_TAG' }
+              { key: 'schd_up', value: 'scale M30@MON-FRI 08.00' },
+              { key: 'schd_bad', value: 'BROKEN_TAG' }
             ],
             replicationSpecs: [
               { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', electableSpecs: { instanceSize: 'M10' } }] }
@@ -223,7 +223,7 @@ describe('schedulerEngine', () => {
     assert.equal(report.summary.clustersScanned, 1);
     assert.equal(report.summary.clustersWithSchedules, 1);
     assert.equal(report.events.length, 5); // 5 weekdays in next 7 days
-    assert.ok(report.warnings.length >= 1); // malformed sched_bad
+    assert.ok(report.warnings.length >= 1); // malformed schd_bad
     assert.ok(report.events[0].warnings.some(function (w) { return w.indexOf('paused') !== -1; }));
   });
 
@@ -243,7 +243,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'scale +1@DAILY 08.00' }],
+          tags: [{ key: 'schd_up', value: 'scale +1@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
           ]
@@ -279,7 +279,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'scale +1@DAILY 08.00' }],
+          tags: [{ key: 'schd_up', value: 'scale +1@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M60', nodeCount: 3 } }] }
           ]
@@ -314,7 +314,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_down', value: 'scale -2@DAILY 20.00' }],
+          tags: [{ key: 'schd_down', value: 'scale -2@DAILY 20.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M80', nodeCount: 3 } }] }
           ]
@@ -346,7 +346,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_down', value: 'scale -1@DAILY 20.00' }],
+          tags: [{ key: 'schd_down', value: 'scale -1@DAILY 20.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M140', nodeCount: 3 } }] }
           ]
@@ -379,7 +379,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'scale M60@DAILY 08.00' }],
+          tags: [{ key: 'schd_up', value: 'scale M60@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
           ]
@@ -413,8 +413,8 @@ describe('schedulerEngine', () => {
           stateName: 'IDLE',
           paused: false,
           tags: [
-            { key: 'sched_snooze_until', value: '2026-12-12 00.00' },
-            { key: 'sched_down', value: 'scale -1@DAILY 20.00' }
+            { key: 'schd_snooze_until', value: '2026-12-12 00.00' },
+            { key: 'schd_down', value: 'scale -1@DAILY 20.00' }
           ],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
@@ -442,7 +442,7 @@ describe('schedulerEngine', () => {
           name: 'bw-c',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_down', value: 'scale -1@DAILY 20.00' }],
+          tags: [{ key: 'schd_down', value: 'scale -1@DAILY 20.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
           ]
@@ -475,8 +475,8 @@ describe('schedulerEngine', () => {
           paused: false,
           tags: [
             { key: 'env', value: 'dev' },
-            { key: 'sched_old_launch', value: 'scale M40@ONCE 2026-12-10 08.00' },
-            { key: 'sched_keep', value: 'pause@DAILY 20.00' }
+            { key: 'schd_old_launch', value: 'scale M40@ONCE 2026-12-10 08.00' },
+            { key: 'schd_keep', value: 'pause@DAILY 20.00' }
           ],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
@@ -492,7 +492,7 @@ describe('schedulerEngine', () => {
       now: new Date('2026-12-11T10:05:00Z')
     });
     assert.equal(patches.length, 1);
-    assert.deepEqual(patches[0].tags.map((t) => t.key), ['env', 'sched_keep']);
+    assert.deepEqual(patches[0].tags.map((t) => t.key), ['env', 'schd_keep']);
   });
 
   it('scales dedicated Atlas Search nodes and falls back on capacity error', async () => {
@@ -504,7 +504,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_search_up', value: 'scale search +1@DAILY 08.00' }],
+          tags: [{ key: 'schd_search_up', value: 'scale search +1@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M30', nodeCount: 3 } }] }
           ]
@@ -542,8 +542,8 @@ describe('schedulerEngine', () => {
           stateName: 'IDLE',
           paused: false,
           tags: [
-            { key: 'sched_tz', value: 'Asia_Kolkata' },
-            { key: 'sched_night_off', value: 'pause@DAILY 20.00' }
+            { key: 'schd_tz', value: 'Asia_Kolkata' },
+            { key: 'schd_night_off', value: 'pause@DAILY 20.00' }
           ],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M20', nodeCount: 3 } }] }
@@ -589,7 +589,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'scale M20@DAILY 08.00' }],
+          tags: [{ key: 'schd_up', value: 'scale M20@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
           ]
@@ -634,8 +634,8 @@ describe('schedulerEngine', () => {
       paused: false,
       diskSizeGB: 40,
       tags: [
-        { key: 'sched_tz', value: 'UTC' },
-        { key: 'sched_up', value: 'scale M20@DAILY 08.00' }
+        { key: 'schd_tz', value: 'UTC' },
+        { key: 'schd_up', value: 'scale M20@DAILY 08.00' }
       ],
       replicationSpecs: [{
         zoneName: 'Zone 1',
@@ -724,9 +724,9 @@ describe('schedulerEngine', () => {
       paused: false,
       diskSizeGB: 40,
       tags: [
-        { key: 'sched_tz', value: 'UTC' },
-        { key: 'sched_early', value: 'scale M20@ONCE 2026-12-11 08.00' },
-        { key: 'sched_later', value: 'scale M30@ONCE 2026-12-11 08.30' }
+        { key: 'schd_tz', value: 'UTC' },
+        { key: 'schd_early', value: 'scale M20@ONCE 2026-12-11 08.00' },
+        { key: 'schd_later', value: 'scale M30@ONCE 2026-12-11 08.30' }
       ],
       replicationSpecs: [{
         zoneName: 'Zone 1',
@@ -771,8 +771,8 @@ describe('schedulerEngine', () => {
       paused: false,
       diskSizeGB: 40,
       tags: [
-        { key: 'sched_tz', value: 'UTC' },
-        { key: 'sched_once', value: 'scale M20@ONCE 2026-12-11 08.00' },
+        { key: 'schd_tz', value: 'UTC' },
+        { key: 'schd_once', value: 'scale M20@ONCE 2026-12-11 08.00' },
         { key: 'owner', value: 'team-a' }
       ],
       replicationSpecs: [{
@@ -808,7 +808,7 @@ describe('schedulerEngine', () => {
     });
     const tagPatches = api2.patches.filter((p) => p.payload.tags);
     assert.equal(tagPatches.length, 1);
-    assert.ok(!tagPatches[0].payload.tags.some((t) => t.key === 'sched_once'));
+    assert.ok(!tagPatches[0].payload.tags.some((t) => t.key === 'schd_once'));
     assert.ok(tagPatches[0].payload.tags.some((t) => t.key === 'owner'));
   });
 
