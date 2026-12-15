@@ -1,6 +1,12 @@
 'use strict';
 
-const { DEFAULT_CONFIG, stepInstanceTier, stepSearchTier } = require('./constants');
+const {
+  DEFAULT_CONFIG,
+  DEDICATED_M_TIERS,
+  DEDICATED_R_TIERS,
+  stepInstanceTier,
+  stepSearchTier
+} = require('./constants');
 const { formatLocalTimestamp, localToUtcDate, utcToLocalParts } = require('./timezone');
 const { parseClusterTags } = require('./tagParser');
 const {
@@ -13,6 +19,7 @@ const {
 } = require('./scheduleEvaluator');
 const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
 const { validateActionAgainstPolicy, validateSearchActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
+
 function getNotifier() {
   return require('./notifier');
 }
@@ -23,6 +30,11 @@ function isClientSecretExpiringSoon(expiresAt, now, reminderDays) {
   const exp = new Date(expiresAt);
   if (isNaN(exp.getTime()) || isNaN(now.getTime())) return false;
   return (exp.getTime() - now.getTime()) <= days * 86400000;
+}
+
+function formatDateKey(local) {
+  const pad2 = function (n) { return n < 10 ? '0' + n : String(n); };
+  return local.year + '-' + pad2(local.month) + '-' + pad2(local.day);
 }
 
 function mergeDefaults(userConfig) {
@@ -41,21 +53,14 @@ function getDailyDigestTarget(win, config) {
   if (!targetUtc) return null;
   const tMs = targetUtc.getTime();
   if (tMs >= win.windowStart.getTime() && tMs < win.windowEnd.getTime()) {
-    const pad2 = function (n) { return n < 10 ? '0' + n : String(n); };
-    const dateKey = local.year + '-' + pad2(local.month) + '-' + pad2(local.day);
-    return {
-      dateKey: dateKey,
-      timezone: tz,
-      lockKey: 'daily_digest:' + dateKey
-    };
+    const dateKey = formatDateKey(local);
+    return { dateKey: dateKey, timezone: tz, lockKey: 'daily_digest:' + dateKey };
   }
   return null;
 }
 
 function shouldIncludeProject(projectId, config) {
-  if (Array.isArray(config.excludedProjectIds) && config.excludedProjectIds.indexOf(projectId) !== -1) {
-    return false;
-  }
+  if (Array.isArray(config.excludedProjectIds) && config.excludedProjectIds.indexOf(projectId) !== -1) return false;
   if (Array.isArray(config.includedProjectIds) && config.includedProjectIds.length > 0) {
     return config.includedProjectIds.indexOf(projectId) !== -1;
   }
@@ -63,10 +68,7 @@ function shouldIncludeProject(projectId, config) {
 }
 
 function shouldIncludeCluster(clusterName, config) {
-  if (Array.isArray(config.excludedClusterNames) && config.excludedClusterNames.indexOf(clusterName) !== -1) {
-    return false;
-  }
-  return true;
+  return !(Array.isArray(config.excludedClusterNames) && config.excludedClusterNames.indexOf(clusterName) !== -1);
 }
 
 function resolveSnoozeUntilDate(parsed) {
@@ -86,9 +88,7 @@ function findActiveBlackout(nowDate, config) {
     if (!bw || !bw.start || !bw.end) continue;
     const startMs = new Date(bw.start).getTime();
     const endMs = new Date(bw.end).getTime();
-    if (!isNaN(startMs) && !isNaN(endMs) && t >= startMs && t < endMs) {
-      return bw;
-    }
+    if (!isNaN(startMs) && !isNaN(endMs) && t >= startMs && t < endMs) return bw;
   }
   return null;
 }
@@ -108,22 +108,30 @@ function findExpiredOnceTagKeys(parsed, windowStart) {
       { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
       s.timezone || parsed.timezone || 'UTC'
     );
-    if (targetUtc && targetUtc.getTime() < startMs) {
-      expired.push(r.tagKey);
-    }
+    if (targetUtc && targetUtc.getTime() < startMs) expired.push(r.tagKey);
   }
   return expired;
 }
 
 function classifyTierPatchError(msg) {
   const s = String(msg || '');
-  if (/out_of_capacity|insufficient[_\s]capacity|\bcapacity\b|no[_\s]available[_\s]hosts/i.test(s)) {
-    return 'capacity';
-  }
-  if (/instance[_\s]?size|invalid[_\s]tier|not[_\s]available[_\s]in|unsupported[_\s]in[_\s]region|invalid_enum_value/i.test(s)) {
-    return 'invalid_tier';
-  }
+  if (/out_of_capacity|insufficient[_\s]capacity|\bcapacity\b|no[_\s]available[_\s]hosts/i.test(s)) return 'capacity';
+  if (/instance[_\s]?size|invalid[_\s]tier|not[_\s]available[_\s]in|unsupported[_\s]in[_\s]region|invalid_enum_value/i.test(s)) return 'invalid_tier';
   return 'other';
+}
+
+function compareTierDirection(currentTier, targetTier) {
+  if (!currentTier || !targetTier || currentTier === targetTier) return 0;
+  const curBase = String(currentTier).toUpperCase().replace(/_NVME$/, '');
+  const tgtBase = String(targetTier).toUpperCase().replace(/_NVME$/, '');
+  const ladder = DEDICATED_M_TIERS.indexOf(curBase) !== -1
+    ? DEDICATED_M_TIERS
+    : (DEDICATED_R_TIERS.indexOf(curBase) !== -1 ? DEDICATED_R_TIERS : null);
+  if (!ladder) return 0;
+  const curIdx = ladder.indexOf(curBase);
+  const tgtIdx = ladder.indexOf(tgtBase);
+  if (tgtIdx === -1) return 0;
+  return tgtIdx > curIdx ? 1 : (tgtIdx < curIdx ? -1 : 0);
 }
 
 function getScaleDirection(action, cluster) {
@@ -131,7 +139,6 @@ function getScaleDirection(action, cluster) {
   if (action.tierDelta) return action.tierDelta > 0 ? 1 : -1;
   if (action.analyticsTierDelta) return action.analyticsTierDelta > 0 ? 1 : -1;
 
-  // Explicit tier: compare requested tier against cluster's current tier
   const specs = (cluster && cluster.replicationSpecs) || [];
   for (let s = 0; s < specs.length; s++) {
     const rcs = specs[s].regionConfigs || [];
@@ -139,32 +146,12 @@ function getScaleDirection(action, cluster) {
       const rc = rcs[r];
       if (action.regionName && rc.regionName !== action.regionName) continue;
       if (action.instanceSize && rc.electableSpecs && rc.electableSpecs.instanceSize) {
-        const cur = rc.electableSpecs.instanceSize;
-        if (cur !== action.instanceSize) {
-          const up = stepInstanceTier(cur, 1);
-          // Compare via ladder order
-          let probe = cur;
-          for (let k = 1; k <= 20; k++) {
-            const next = stepInstanceTier(cur, k);
-            if (next === action.instanceSize) return 1;
-            if (next === probe) break;
-            probe = next;
-          }
-          return up ? -1 : 0;
-        }
+        const dir = compareTierDirection(rc.electableSpecs.instanceSize, action.instanceSize);
+        if (dir !== 0) return dir;
       }
       if (action.analyticsInstanceSize && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
-        const cur = rc.analyticsSpecs.instanceSize;
-        if (cur !== action.analyticsInstanceSize) {
-          let probe = cur;
-          for (let k = 1; k <= 20; k++) {
-            const next = stepInstanceTier(cur, k);
-            if (next === action.analyticsInstanceSize) return 1;
-            if (next === probe) break;
-            probe = next;
-          }
-          return -1;
-        }
+        const dir = compareTierDirection(rc.analyticsSpecs.instanceSize, action.analyticsInstanceSize);
+        if (dir !== 0) return dir;
       }
     }
   }
@@ -196,16 +183,78 @@ function stepActionForFallback(action, step) {
 
 function getFallbackStepDirection(scaleDirection, errorKind) {
   if (!scaleDirection) return 0;
-  if (scaleDirection > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) {
-    return 1; // Scale up: step to next higher tier on capacity or invalid tier
-  }
-  if (scaleDirection < 0 && errorKind === 'invalid_tier') {
-    return -1; // Scale down: step to next lower tier on invalid region tier
-  }
-  if (scaleDirection < 0 && errorKind === 'capacity') {
-    return 1; // Scale down: step back up 1 tier toward starting tier (save partial cost, never go lower)
-  }
+  if (scaleDirection > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) return 1;
+  if (scaleDirection < 0 && errorKind === 'invalid_tier') return -1;
+  if (scaleDirection < 0 && errorKind === 'capacity') return 1;
   return 0;
+}
+
+function getRuleSkipReason(cluster, rule, snoozeUntilDate, activeBlackout, now, config, bounds) {
+  if (snoozeUntilDate && now.getTime() < snoozeUntilDate.getTime()) {
+    return 'Cluster snoozed until ' + snoozeUntilDate.toISOString();
+  }
+  if (activeBlackout) {
+    return 'Active blackout window' + (activeBlackout.reason ? ': ' + activeBlackout.reason : '');
+  }
+  if (!isDedicatedCluster(cluster)) {
+    return 'Shared/Free/Flex cluster not supported for dedicated mutations';
+  }
+  if (cluster.stateName && cluster.stateName !== 'IDLE') {
+    return 'Cluster state is ' + cluster.stateName + ' (expected IDLE)';
+  }
+  if (cluster.paused && rule.action.type !== 'resume' && rule.action.type !== 'pause') {
+    return 'Cluster is paused; resume cluster before scaling or patching';
+  }
+  const policy = validateActionAgainstPolicy(rule.action, config, cluster, bounds);
+  if (!policy.allowed) {
+    return 'Blocked by security policy: ' + policy.reason;
+  }
+  return null;
+}
+
+async function applyPatchWithFallback(opts) {
+  let activeAction = opts.initialAction;
+  let activeBuilt = opts.initialBuilt;
+  const fallbackAttempts = [];
+  const maxAttempts = opts.maxAttempts || 15;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      await opts.sendPatch(activeBuilt.patch);
+      opts.execRecord.actionSummary = activeBuilt.summary;
+      opts.execRecord.patchPayload = redactSecrets(activeBuilt.patch);
+      opts.execRecord.diff = redactSecrets(activeBuilt.diff);
+      if (fallbackAttempts.length > 0) opts.execRecord.fallbackAttempts = fallbackAttempts;
+      opts.execRecord.status = 'applied';
+      return true;
+    } catch (err) {
+      const errKind = classifyTierPatchError(err.message);
+      const stepDir = getFallbackStepDirection(opts.scaleDirection, errKind);
+      if (!stepDir) {
+        if (fallbackAttempts.length > 0) opts.execRecord.fallbackAttempts = fallbackAttempts;
+        throw err;
+      }
+      fallbackAttempts.push({ summary: activeBuilt.summary, reason: errKind, error: err.message });
+      const nextAction = stepActionForFallback(activeAction, stepDir);
+      if (opts.hitScaleDownOrigin(activeAction, nextAction)) {
+        opts.execRecord.fallbackAttempts = fallbackAttempts;
+        throw new Error(err.message + ' (' + opts.noLowerMsg + ')');
+      }
+      const nextPolicy = opts.validateNext(nextAction);
+      if (!nextPolicy.allowed) {
+        opts.execRecord.fallbackAttempts = fallbackAttempts;
+        throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
+      }
+      const nextBuilt = opts.rebuildPatch(nextAction);
+      if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
+        opts.execRecord.fallbackAttempts = fallbackAttempts;
+        throw new Error(err.message + ' (' + opts.noFurtherMsg + ')');
+      }
+      activeAction = nextAction;
+      activeBuilt = nextBuilt;
+    }
+  }
+  return false;
 }
 
 async function evaluateAndApplyCluster(opts) {
@@ -245,12 +294,7 @@ async function evaluateAndApplyCluster(opts) {
   }
 
   if (shouldCollectDigest && isDedicatedCluster(cluster)) {
-    const upcoming = generateUpcomingEvents(
-      parsed.rules,
-      win.windowStart,
-      1,
-      parsed.timezone || config.defaultTimezone || 'UTC'
-    );
+    const upcoming = generateUpcomingEvents(parsed.rules, win.windowStart, 1, parsed.timezone || config.defaultTimezone || 'UTC');
     for (let u = 0; u < upcoming.length; u++) {
       const ev = upcoming[u];
       const built = isSearchScaleAction(ev.rule.action)
@@ -267,294 +311,164 @@ async function evaluateAndApplyCluster(opts) {
     }
   }
 
-  return await evaluateAndApplyClusterRules({
-    api, config, presets, proj, cluster, win, now, runId, lockSet, parsed,
-    executions, newLockKeys, warnings, digestEvents, actionsApplied, dryRunCount, skippedCount, errorCount
-  });
-}
+  const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
+  const scanWin = getCatchUpWindow(win, config.catchUpWindowMinutes);
 
-async function evaluateAndApplyClusterRules(ctx) {
-  const { api, config, presets, proj, cluster, win, now, runId, lockSet, parsed, executions, newLockKeys, warnings, digestEvents } = ctx;
-  let { actionsApplied, dryRunCount, skippedCount, errorCount } = ctx;
-
-  for (let _once = 0; _once < 1; _once++) {
-
-      const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
-      const scanWin = getCatchUpWindow(win, config.catchUpWindowMinutes);
-
-      // Auto-cleanup of expired ONCE tags (only after they age past the catch-up window)
-      if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
-        const expiredKeys = findExpiredOnceTagKeys(parsed, scanWin.windowStart);
-        if (expiredKeys.length > 0) {
-          const remainingTags = (cluster.tags || []).filter(function (t) {
-            return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
-          });
-          try {
-            await api.patchCluster(proj.id, cluster.name, { tags: remainingTags });
-            cluster.tags = remainingTags;
-          } catch (cleanErr) {
-            warnings.push(proj.name + '/' + cluster.name + ': failed to clean expired ONCE tags: ' + cleanErr.message);
-          }
-        }
-      }
-
-      const matched = evaluateRulesForWindow(parsed.rules, scanWin, parsed.timezone);
-      if (matched.length === 0) continue;
-
-      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
-      const activeBlackout = findActiveBlackout(now, config);
-      const resolved = resolveConflicts(matched, (r) => lockSet[proj.id + ':' + cluster.name + ':' + r.name + ':' + (r.scheduledBucketKey || win.bucketKey)]);
-
-      for (let r = 0; r < resolved.length; r++) {
-        const rule = resolved[r];
-        const ruleBucketKey = rule.scheduledBucketKey || win.bucketKey;
-        const isCatchUp = ruleBucketKey !== win.bucketKey;
-        const lockKey = proj.id + ':' + cluster.name + ':' + rule.name + ':' + ruleBucketKey;
-        if (lockSet[lockKey]) {
-          if (!isCatchUp) skippedCount += 1;
-          continue;
-        }
-
-        const execRecord = {
-          runId: runId,
-          timestamp: new Date(),
-          bucketKey: win.bucketKey,
-          scheduledBucketKey: ruleBucketKey,
-          isCatchUp: isCatchUp,
-          projectId: proj.id,
-          projectName: proj.name,
-          clusterName: cluster.name,
-          ruleName: rule.name,
-          source: rule.source,
-          scheduleType: rule.schedule.type === 'ONCE' ? 'one-time' : 'recurring',
-          status: 'skipped'
-        };
-
-        // Snooze & blackout checks
-        if (snoozeUntilDate && now.getTime() < snoozeUntilDate.getTime()) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Cluster snoozed until ' + snoozeUntilDate.toISOString();
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-        if (activeBlackout) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Active blackout window' + (activeBlackout.reason ? ': ' + activeBlackout.reason : '');
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        // Guardrails
-        if (!isDedicatedCluster(cluster)) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Shared/Free/Flex cluster not supported for dedicated mutations';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-        if (cluster.stateName && cluster.stateName !== 'IDLE') {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Cluster state is ' + cluster.stateName + ' (expected IDLE)';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-        if (cluster.paused && rule.action.type !== 'resume' && rule.action.type !== 'pause') {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Cluster is paused; resume cluster before scaling or patching';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        const policy = validateActionAgainstPolicy(rule.action, config, cluster, parsed.bounds);
-        if (!policy.allowed) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Blocked by security policy: ' + policy.reason;
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        // Dedicated Atlas Search node scaling (separate Atlas endpoint)
-        if (isSearchScaleAction(rule.action) && typeof api.getSearchDeployment === 'function' && typeof api.patchSearchDeployment === 'function') {
-          let searchDeployment = null;
-          try {
-            searchDeployment = await api.getSearchDeployment(proj.id, cluster.name);
-          } catch (sErr) {
-            execRecord.status = 'error';
-            execRecord.errorMessage = 'Failed to fetch search deployment: ' + sErr.message;
-            errorCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          const searchPolicy = validateSearchActionAgainstPolicy(rule.action, searchDeployment, parsed.bounds);
-          if (!searchPolicy.allowed) {
-            execRecord.status = 'skipped';
-            execRecord.errorMessage = 'Blocked by security policy: ' + searchPolicy.reason;
-            skippedCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          const searchBuilt = buildSearchDeploymentPatch(searchDeployment, rule.action);
-          execRecord.actionSummary = searchBuilt.summary;
-          execRecord.patchPayload = redactSecrets(searchBuilt.patch);
-          execRecord.diff = redactSecrets(searchBuilt.diff);
-          if (searchBuilt.isNoOp) {
-            execRecord.status = 'skipped';
-            execRecord.errorMessage = 'No-op: search deployment already in desired state';
-            skippedCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          if (effectiveDryRun) {
-            execRecord.status = 'dry_run';
-            dryRunCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          try {
-            let activeAction = rule.action;
-            let activeBuilt = searchBuilt;
-            const searchDir = rule.action.searchTierDelta ? (rule.action.searchTierDelta > 0 ? 1 : -1) : 1;
-            const fallbackAttempts = [];
-            for (let attempt = 0; attempt < 10; attempt++) {
-              try {
-                await api.patchSearchDeployment(proj.id, cluster.name, activeBuilt.patch);
-                execRecord.actionSummary = activeBuilt.summary;
-                execRecord.patchPayload = redactSecrets(activeBuilt.patch);
-                execRecord.diff = redactSecrets(activeBuilt.diff);
-                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-                execRecord.status = 'applied';
-                actionsApplied += 1;
-                newLockKeys.push({ lockKey: lockKey, bucketKey: ruleBucketKey });
-                lockSet[lockKey] = true;
-                break;
-              } catch (err) {
-                const errKind = classifyTierPatchError(err.message);
-                const stepDir = getFallbackStepDirection(searchDir, errKind);
-                if (!stepDir) {
-                  if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-                  throw err;
-                }
-                fallbackAttempts.push({ summary: activeBuilt.summary, reason: errKind, error: err.message });
-                const nextAction = stepActionForFallback(activeAction, stepDir);
-                if (searchDir < 0 && activeAction.searchTierDelta && nextAction.searchTierDelta === 0) {
-                  execRecord.fallbackAttempts = fallbackAttempts;
-                  throw new Error(err.message + ' (no lower search tier with capacity available)');
-                }
-                const nextSearchPolicy = validateSearchActionAgainstPolicy(nextAction, searchDeployment, parsed.bounds);
-                if (!nextSearchPolicy.allowed) {
-                  execRecord.fallbackAttempts = fallbackAttempts;
-                  throw new Error(err.message + ' (fallback stopped by policy: ' + nextSearchPolicy.reason + ')');
-                }
-                const nextBuilt = buildSearchDeploymentPatch(searchDeployment, nextAction);
-                if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
-                  execRecord.fallbackAttempts = fallbackAttempts;
-                  throw new Error(err.message + ' (no further search tier available on ladder)');
-                }
-                activeAction = nextAction;
-                activeBuilt = nextBuilt;
-              }
-            }
-          } catch (err) {
-            execRecord.status = 'error';
-            execRecord.errorMessage = err.message;
-            errorCount += 1;
-          }
-          executions.push(execRecord);
-          continue;
-        }
-
-        const built = buildClusterPatch(cluster, rule.action);
-        execRecord.actionSummary = built.summary;
-        execRecord.patchPayload = redactSecrets(built.patch);
-        execRecord.diff = redactSecrets(built.diff);
-
-        if (built.isNoOp) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'No-op: cluster already in desired state';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        if (effectiveDryRun) {
-          execRecord.status = 'dry_run';
-          dryRunCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        try {
-          let activeAction = rule.action;
-          let activeBuilt = built;
-          const scaleDirection = getScaleDirection(rule.action, cluster);
-          const fallbackAttempts = [];
-          const maxAttempts = 15;
-
-          for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            try {
-              await api.patchCluster(proj.id, cluster.name, activeBuilt.patch);
-              execRecord.actionSummary = activeBuilt.summary;
-              execRecord.patchPayload = redactSecrets(activeBuilt.patch);
-              execRecord.diff = redactSecrets(activeBuilt.diff);
-              if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-              execRecord.status = 'applied';
-              actionsApplied += 1;
-              newLockKeys.push({ lockKey: lockKey, bucketKey: ruleBucketKey });
-              lockSet[lockKey] = true;
-              break;
-            } catch (err) {
-              const errKind = classifyTierPatchError(err.message);
-              const stepDir = getFallbackStepDirection(scaleDirection, errKind);
-              if (!stepDir) {
-                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-                throw err;
-              }
-              fallbackAttempts.push({
-                summary: activeBuilt.summary,
-                reason: errKind,
-                error: err.message
-              });
-              const nextAction = stepActionForFallback(activeAction, stepDir);
-              // On scale-down capacity fallback, stop if we've stepped all the way back to 0 (no-op)
-              if (scaleDirection < 0 && ((activeAction.tierDelta && nextAction.tierDelta === 0) || (activeAction.analyticsTierDelta && nextAction.analyticsTierDelta === 0))) {
-                execRecord.fallbackAttempts = fallbackAttempts;
-                throw new Error(err.message + ' (no lower tier with capacity available)');
-              }
-              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster, parsed.bounds);
-              if (!nextPolicy.allowed) {
-                execRecord.fallbackAttempts = fallbackAttempts;
-                throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
-              }
-              const nextBuilt = buildClusterPatch(cluster, nextAction);
-              if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
-                execRecord.fallbackAttempts = fallbackAttempts;
-                throw new Error(err.message + ' (no further tier available on ladder)');
-              }
-              activeAction = nextAction;
-              activeBuilt = nextBuilt;
-            }
-          }
-        } catch (err) {
-          execRecord.status = 'error';
-          execRecord.errorMessage = err.message;
-          errorCount += 1;
-        }
-        executions.push(execRecord);
+  if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
+    const expiredKeys = findExpiredOnceTagKeys(parsed, scanWin.windowStart);
+    if (expiredKeys.length > 0) {
+      const remainingTags = (cluster.tags || []).filter(function (t) {
+        return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
+      });
+      try {
+        await api.patchCluster(proj.id, cluster.name, { tags: remainingTags });
+        cluster.tags = remainingTags;
+      } catch (cleanErr) {
+        warnings.push(proj.name + '/' + cluster.name + ': failed to clean expired ONCE tags: ' + cleanErr.message);
       }
     }
+  }
+
+  const matched = evaluateRulesForWindow(parsed.rules, scanWin, parsed.timezone);
+  if (matched.length === 0) {
+    return { executions, newLockKeys, warnings, digestEvents, actionsApplied, dryRunCount, skippedCount, errorCount };
+  }
+
+  const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
+  const activeBlackout = findActiveBlackout(now, config);
+  const resolved = resolveConflicts(matched, function (r) {
+    return lockSet[proj.id + ':' + cluster.name + ':' + r.name + ':' + (r.scheduledBucketKey || win.bucketKey)];
+  });
+
+  function pushSkip(execRecord, msg) {
+    execRecord.status = 'skipped';
+    execRecord.errorMessage = msg;
+    skippedCount += 1;
+    executions.push(execRecord);
+  }
+
+  for (let r = 0; r < resolved.length; r++) {
+    const rule = resolved[r];
+    const ruleBucketKey = rule.scheduledBucketKey || win.bucketKey;
+    const isCatchUp = ruleBucketKey !== win.bucketKey;
+    const lockKey = proj.id + ':' + cluster.name + ':' + rule.name + ':' + ruleBucketKey;
+    if (lockSet[lockKey]) {
+      if (!isCatchUp) skippedCount += 1;
+      continue;
+    }
+
+    const execRecord = {
+      runId: runId,
+      timestamp: new Date(),
+      bucketKey: win.bucketKey,
+      scheduledBucketKey: ruleBucketKey,
+      isCatchUp: isCatchUp,
+      projectId: proj.id,
+      projectName: proj.name,
+      clusterName: cluster.name,
+      ruleName: rule.name,
+      source: rule.source,
+      scheduleType: rule.schedule.type === 'ONCE' ? 'one-time' : 'recurring',
+      status: 'skipped'
+    };
+
+    const skipReason = getRuleSkipReason(cluster, rule, snoozeUntilDate, activeBlackout, now, config, parsed.bounds);
+    if (skipReason) {
+      pushSkip(execRecord, skipReason);
+      continue;
+    }
+
+    const isSearch = isSearchScaleAction(rule.action) &&
+      typeof api.getSearchDeployment === 'function' &&
+      typeof api.patchSearchDeployment === 'function';
+
+    let built;
+    let searchDeployment = null;
+    if (isSearch) {
+      try {
+        searchDeployment = await api.getSearchDeployment(proj.id, cluster.name);
+      } catch (sErr) {
+        execRecord.status = 'error';
+        execRecord.errorMessage = 'Failed to fetch search deployment: ' + sErr.message;
+        errorCount += 1;
+        executions.push(execRecord);
+        continue;
+      }
+      const searchPolicy = validateSearchActionAgainstPolicy(rule.action, searchDeployment, parsed.bounds);
+      if (!searchPolicy.allowed) {
+        pushSkip(execRecord, 'Blocked by security policy: ' + searchPolicy.reason);
+        continue;
+      }
+      built = buildSearchDeploymentPatch(searchDeployment, rule.action);
+    } else {
+      built = buildClusterPatch(cluster, rule.action);
+    }
+
+    execRecord.actionSummary = built.summary;
+    execRecord.patchPayload = redactSecrets(built.patch);
+    execRecord.diff = redactSecrets(built.diff);
+
+    if (built.isNoOp) {
+      pushSkip(execRecord, isSearch ? 'No-op: search deployment already in desired state' : 'No-op: cluster already in desired state');
+      continue;
+    }
+    if (effectiveDryRun) {
+      execRecord.status = 'dry_run';
+      dryRunCount += 1;
+      executions.push(execRecord);
+      continue;
+    }
+
+    try {
+      const applied = await applyPatchWithFallback({
+        initialAction: rule.action,
+        initialBuilt: built,
+        execRecord: execRecord,
+        maxAttempts: isSearch ? 10 : 15,
+        scaleDirection: isSearch
+          ? (rule.action.searchTierDelta ? (rule.action.searchTierDelta > 0 ? 1 : -1) : 1)
+          : getScaleDirection(rule.action, cluster),
+        sendPatch: isSearch
+          ? function (p) { return api.patchSearchDeployment(proj.id, cluster.name, p); }
+          : function (p) { return api.patchCluster(proj.id, cluster.name, p); },
+        hitScaleDownOrigin: isSearch
+          ? function (cur, nxt) { return cur.searchTierDelta < 0 && nxt.searchTierDelta === 0; }
+          : function (cur, nxt) { return (cur.tierDelta < 0 && nxt.tierDelta === 0) || (cur.analyticsTierDelta < 0 && nxt.analyticsTierDelta === 0); },
+        validateNext: isSearch
+          ? function (nxt) { return validateSearchActionAgainstPolicy(nxt, searchDeployment, parsed.bounds); }
+          : function (nxt) { return validateActionAgainstPolicy(nxt, config, cluster, parsed.bounds); },
+        rebuildPatch: isSearch
+          ? function (nxt) { return buildSearchDeploymentPatch(searchDeployment, nxt); }
+          : function (nxt) { return buildClusterPatch(cluster, nxt); },
+        noLowerMsg: isSearch ? 'no lower search tier with capacity available' : 'no lower tier with capacity available',
+        noFurtherMsg: isSearch ? 'no further search tier available on ladder' : 'no further tier available on ladder'
+      });
+      if (applied) {
+        actionsApplied += 1;
+        newLockKeys.push({ lockKey: lockKey, bucketKey: ruleBucketKey });
+        lockSet[lockKey] = true;
+      }
+    } catch (err) {
+      execRecord.status = 'error';
+      execRecord.errorMessage = err.message;
+      errorCount += 1;
+    }
+    executions.push(execRecord);
+  }
+
   return { executions, newLockKeys, warnings, digestEvents, actionsApplied, dryRunCount, skippedCount, errorCount };
+}
+
+function dispatchNotificationCall(opts, type, payload) {
+  if (opts.notificationWorker) {
+    return opts.notificationWorker({ type: type, payload: payload });
+  }
+  return getNotifier().dispatchNotification(type, payload);
 }
 
 async function runScheduler(opts) {
   const config = mergeDefaults(opts.config);
-  if (opts.dryRunOverride !== undefined) {
-    config.dryRun = Boolean(opts.dryRunOverride);
-  }
+  if (opts.dryRunOverride !== undefined) config.dryRun = Boolean(opts.dryRunOverride);
   const presets = opts.presets || {};
   const api = opts.api;
   const stateStore = opts.stateStore;
@@ -566,12 +480,8 @@ async function runScheduler(opts) {
 
   const catchUpBuckets = getCatchUpBucketKeys(win, config.catchUpWindowMinutes);
   const secretTz = config.defaultTimezone || 'UTC';
-  const secretLocal = utcToLocalParts(now, secretTz);
-  const secretPad = function (n) { return n < 10 ? '0' + n : String(n); };
-  const secretDateKey = secretLocal.year + '-' + secretPad(secretLocal.month) + '-' + secretPad(secretLocal.day);
-  const secretLockKey = 'client_secret_expiry:' + secretDateKey;
-  const digestTarget =
-    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
+  const secretLockKey = 'client_secret_expiry:' + formatDateKey(utcToLocalParts(now, secretTz));
+  const digestTarget = opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
   const existingLocks = stateStore
     ? await stateStore.getExistingLockKeys(catchUpBuckets, [secretLockKey].concat(digestTarget ? [digestTarget.lockKey] : []))
     : [];
@@ -580,7 +490,6 @@ async function runScheduler(opts) {
 
   const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
   const digestEvents = [];
-
   const projects = await api.listProjects();
   const executions = [];
   const newLockKeys = [];
@@ -608,59 +517,47 @@ async function runScheduler(opts) {
       continue;
     }
 
+    const clusterWorker = opts.clusterWorker || evaluateAndApplyCluster;
     for (let c = 0; c < clusters.length; c++) {
       const cluster = clusters[c];
       if (!shouldIncludeCluster(cluster.name, config)) continue;
       clustersScanned += 1;
 
-      const clusterWorker = opts.clusterWorker || evaluateAndApplyCluster;
       let cRes = null;
       try {
         cRes = await clusterWorker({
-          api: api,
-          config: config,
-          presets: presets,
-          proj: proj,
-          cluster: cluster,
-          win: win,
-          now: now,
-          runId: runId,
-          lockSet: lockSet,
-          shouldCollectDigest: shouldCollectDigest,
-          digestTarget: digestTarget
+          api: api, config: config, presets: presets, proj: proj, cluster: cluster,
+          win: win, now: now, runId: runId, lockSet: lockSet,
+          shouldCollectDigest: shouldCollectDigest, digestTarget: digestTarget
         });
       } catch (workerErr) {
         errorCount += 1;
         warnings.push(proj.name + '/' + cluster.name + ': cluster evaluation failed: ' + (workerErr && workerErr.message ? workerErr.message : String(workerErr)));
         continue;
       }
-      if (cRes) {
-        for (let i = 0; i < (cRes.executions || []).length; i++) executions.push(cRes.executions[i]);
-        const clusterLockEntries = cRes.newLockKeys || [];
-        for (let i = 0; i < clusterLockEntries.length; i++) {
-          const entry = clusterLockEntries[i];
-          const k = entry && typeof entry === 'object' ? entry.lockKey : entry;
-          lockSet[k] = true;
-        }
-        // Persist locks immediately per cluster so a later failure/timeout never causes succeeded changes to retry
-        if (stateStore && clusterLockEntries.length > 0) {
-          await stateStore.recordLockKeys(clusterLockEntries, win.bucketKey);
-        }
-        for (let i = 0; i < (cRes.warnings || []).length; i++) warnings.push(cRes.warnings[i]);
-        for (let i = 0; i < (cRes.digestEvents || []).length; i++) digestEvents.push(cRes.digestEvents[i]);
-        actionsApplied += cRes.actionsApplied || 0;
-        dryRunCount += cRes.dryRunCount || 0;
-        skippedCount += cRes.skippedCount || 0;
-        errorCount += cRes.errorCount || 0;
+      if (!cRes) continue;
+      for (let i = 0; i < (cRes.executions || []).length; i++) executions.push(cRes.executions[i]);
+      const clusterLockEntries = cRes.newLockKeys || [];
+      for (let i = 0; i < clusterLockEntries.length; i++) {
+        const entry = clusterLockEntries[i];
+        lockSet[entry && typeof entry === 'object' ? entry.lockKey : entry] = true;
       }
+      if (stateStore && clusterLockEntries.length > 0) {
+        await stateStore.recordLockKeys(clusterLockEntries, win.bucketKey);
+      }
+      for (let i = 0; i < (cRes.warnings || []).length; i++) warnings.push(cRes.warnings[i]);
+      for (let i = 0; i < (cRes.digestEvents || []).length; i++) digestEvents.push(cRes.digestEvents[i]);
+      actionsApplied += cRes.actionsApplied || 0;
+      dryRunCount += cRes.dryRunCount || 0;
+      skippedCount += cRes.skippedCount || 0;
+      errorCount += cRes.errorCount || 0;
     }
   }
 
-  const finishedAt = new Date();
   const runSummary = {
     runId: runId,
     startedAt: startedAt,
-    finishedAt: finishedAt,
+    finishedAt: new Date(),
     windowStart: win.windowStart,
     windowEnd: win.windowEnd,
     bucketKey: win.bucketKey,
@@ -676,10 +573,7 @@ async function runScheduler(opts) {
   if (shouldCollectDigest) {
     digestEvents.sort(function (a, b) { return a.scheduledUtcMs - b.scheduledUtcMs; });
     try {
-      const notifyDigest = opts.notificationWorker
-        ? function (p) { return opts.notificationWorker({ type: "daily_digest", payload: p }); }
-        : getNotifier().sendDailyDigestNotification;
-      const digestRes = await notifyDigest({
+      const digestRes = await dispatchNotificationCall(opts, 'daily_digest', {
         webhookUrl: opts.webhookUrl,
         webhookChannel: config.webhookChannel,
         timezone: digestTarget.timezone,
@@ -687,36 +581,28 @@ async function runScheduler(opts) {
         events: digestEvents,
         http: opts.http
       });
-      if (digestRes && digestRes.sent) {
-        newLockKeys.push(digestTarget.lockKey);
-      }
+      if (digestRes && digestRes.sent) newLockKeys.push(digestTarget.lockKey);
     } catch (e) {
       warnings.push('Daily digest notification failed: ' + e.message);
     }
   }
 
-  if (opts.webhookUrl && config.webhookMode !== 'off' && !lockSet[secretLockKey]) {
-    if (isClientSecretExpiringSoon(config.clientSecretExpiresAt, now, config.clientSecretReminderDays)) {
-      try {
-        const notifySecret = opts.notificationWorker
-          ? function (p) { return opts.notificationWorker({ type: 'client_secret_expiry', payload: p }); }
-          : getNotifier().sendClientSecretExpiryReminder;
-        const secretRes = await notifySecret({
-          webhookUrl: opts.webhookUrl,
-          webhookMode: config.webhookMode,
-          webhookChannel: config.webhookChannel,
-          expiresAt: config.clientSecretExpiresAt,
-          expiresLocal: formatLocalTimestamp(new Date(config.clientSecretExpiresAt), secretTz),
-          now: now,
-          reminderDays: config.clientSecretReminderDays,
-          http: opts.http
-        });
-        if (secretRes && secretRes.sent) {
-          newLockKeys.push({ lockKey: secretLockKey, bucketKey: secretLockKey });
-        }
-      } catch (e) {
-        warnings.push('Client secret expiry reminder failed: ' + e.message);
-      }
+  if (opts.webhookUrl && config.webhookMode !== 'off' && !lockSet[secretLockKey] &&
+      isClientSecretExpiringSoon(config.clientSecretExpiresAt, now, config.clientSecretReminderDays)) {
+    try {
+      const secretRes = await dispatchNotificationCall(opts, 'client_secret_expiry', {
+        webhookUrl: opts.webhookUrl,
+        webhookMode: config.webhookMode,
+        webhookChannel: config.webhookChannel,
+        expiresAt: config.clientSecretExpiresAt,
+        expiresLocal: formatLocalTimestamp(new Date(config.clientSecretExpiresAt), secretTz),
+        now: now,
+        reminderDays: config.clientSecretReminderDays,
+        http: opts.http
+      });
+      if (secretRes && secretRes.sent) newLockKeys.push({ lockKey: secretLockKey, bucketKey: secretLockKey });
+    } catch (e) {
+      warnings.push('Client secret expiry reminder failed: ' + e.message);
     }
   }
 
@@ -724,23 +610,19 @@ async function runScheduler(opts) {
     await stateStore.recordLockKeys(newLockKeys, win.bucketKey);
     await stateStore.insertExecutions(executions);
     await stateStore.insertRun(runSummary);
-  }
-
-  if (stateStore && typeof stateStore.pruneExpired === 'function') {
-    try {
-      const pruned = await stateStore.pruneExpired(now);
-      if (pruned && pruned.error) warnings.push('State retention cleanup failed: ' + pruned.error);
-    } catch (e) {
-      warnings.push('State retention cleanup failed: ' + e.message);
+    if (typeof stateStore.pruneExpired === 'function') {
+      try {
+        const pruned = await stateStore.pruneExpired(now);
+        if (pruned && pruned.error) warnings.push('State retention cleanup failed: ' + pruned.error);
+      } catch (e) {
+        warnings.push('State retention cleanup failed: ' + e.message);
+      }
     }
   }
 
   if (opts.webhookUrl) {
     try {
-      const notifyRun = opts.notificationWorker
-        ? function (p) { return opts.notificationWorker({ type: "run_summary", payload: p }); }
-        : getNotifier().sendWebhookNotification;
-      await notifyRun({
+      await dispatchNotificationCall(opts, 'run_summary', {
         webhookUrl: opts.webhookUrl,
         webhookMode: config.webhookMode,
         webhookChannel: config.webhookChannel,
@@ -805,9 +687,7 @@ async function previewUpcomingEvents(opts) {
           evWarnings.push('Cluster snoozed until ' + snoozeUntilDate.toISOString());
         }
         const bw = findActiveBlackout(ev.timestampUtc, config);
-        if (bw) {
-          evWarnings.push('Falls inside blackout window' + (bw.reason ? ': ' + bw.reason : ''));
-        }
+        if (bw) evWarnings.push('Falls inside blackout window' + (bw.reason ? ': ' + bw.reason : ''));
         if (!isDedicatedCluster(cluster)) evWarnings.push('Shared/Free/Flex cluster cannot be mutated');
         if (cluster.paused && ev.rule.action.type !== 'resume' && ev.rule.action.type !== 'pause') {
           evWarnings.push('Cluster is currently paused; ensure a resume runs before this event');
@@ -826,9 +706,7 @@ async function previewUpcomingEvents(opts) {
           isCurrentlyNoOp: built.isNoOp,
           warnings: evWarnings
         };
-        if (includeDiff) {
-          entry.diff = redactSecrets(built.diff);
-        }
+        if (includeDiff) entry.diff = redactSecrets(built.diff);
         allEvents.push(entry);
       }
     }

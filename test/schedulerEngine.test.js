@@ -849,4 +849,114 @@ describe('schedulerEngine', () => {
     });
     assert.equal(posts.length, 1);
   });
+
+  it('enforces schd_search_max_tier on initial search scale and during search capacity fallback, and handles search fetch errors', async () => {
+    const { evaluateAndApplyCluster } = require('../src/schedulerEngine');
+    const win = { windowStart: new Date('2026-12-15T08:00:00Z'), windowEnd: new Date('2026-12-15T08:15:00Z'), windowMinutes: 15, bucketKey: '2026-12-15T08:00' };
+    const baseCluster = {
+      name: 'c1', stateName: 'IDLE', paused: false,
+      replicationSpecs: [{ regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }]
+    };
+
+    // 1) Initial search policy block
+    const r1 = await evaluateAndApplyCluster({
+      api: { getSearchDeployment: async () => ({ specs: [{ instanceSize: 'S30_HIGHCPU_NVME', nodeCount: 2 }] }), patchSearchDeployment: async () => {} },
+      config: { dryRun: false }, proj: { id: 'p1', name: 'P' }, runId: 'r1', win,
+      cluster: Object.assign({}, baseCluster, { tags: [{ key: 'schd_search_max_tier', value: 'S30_HIGHCPU_NVME' }, { key: 'schd_up', value: 'scale search +1@DAILY 08.00' }] })
+    });
+    assert.equal(r1.executions[0].status, 'skipped');
+    assert.match(r1.executions[0].errorMessage, /Blocked by security policy/);
+
+    // 2) Search fallback stopped by schd_search_max_tier
+    const r2 = await evaluateAndApplyCluster({
+      api: {
+        getSearchDeployment: async () => ({ specs: [{ instanceSize: 'S20_HIGHCPU_NVME', nodeCount: 2 }] }),
+        patchSearchDeployment: async () => { throw new Error('OUT_OF_CAPACITY'); }
+      },
+      config: { dryRun: false }, proj: { id: 'p1', name: 'P' }, runId: 'r2', win,
+      cluster: Object.assign({}, baseCluster, { tags: [{ key: 'schd_search_max_tier', value: 'S30_HIGHCPU_NVME' }, { key: 'schd_up', value: 'scale search +1@DAILY 08.00' }] })
+    });
+    assert.equal(r2.executions[0].status, 'error');
+    assert.match(r2.executions[0].errorMessage, /fallback stopped by policy/);
+
+    // 3) getSearchDeployment failure
+    const r3 = await evaluateAndApplyCluster({
+      api: { getSearchDeployment: async () => { throw new Error('404 not found'); }, patchSearchDeployment: async () => {} },
+      config: { dryRun: false }, proj: { id: 'p1', name: 'P' }, runId: 'r3', win,
+      cluster: Object.assign({}, baseCluster, { tags: [{ key: 'schd_up', value: 'scale search +1@DAILY 08.00' }] })
+    });
+    assert.equal(r3.executions[0].status, 'error');
+    assert.match(r3.executions[0].errorMessage, /Failed to fetch search deployment/);
+
+    // 4) Search dry_run & no-op
+    const r4 = await evaluateAndApplyCluster({
+      api: { getSearchDeployment: async () => ({ specs: [{ instanceSize: 'S20_HIGHCPU_NVME', nodeCount: 2 }] }), patchSearchDeployment: async () => {} },
+      config: { dryRun: true }, proj: { id: 'p1', name: 'P' }, runId: 'r4', win,
+      cluster: Object.assign({}, baseCluster, { tags: [{ key: 'schd_up', value: 'scale search S20_HIGHCPU_NVME@DAILY 08.00' }] })
+    });
+    assert.equal(r4.executions[0].status, 'skipped');
+    assert.match(r4.executions[0].errorMessage, /No-op/);
+  });
+
+  it('handles cluster guardrails, runtime deadline, listClusters error, clusterWorker error, notification errors, and getAuditHistory', async () => {
+    const { getAuditHistory } = require('../src/schedulerEngine');
+    const hist = await getAuditHistory({ stateStore: { queryAuditHistory: async (o) => ({ ok: true, o }) }, days: 5 });
+    assert.equal(hist.ok, true);
+
+    const clusters = [
+      { name: 'm0', stateName: 'IDLE', replicationSpecs: [{ regionConfigs: [{ providerName: 'TENANT', electableSpecs: { instanceSize: 'M0' } }] }], tags: [{ key: 'schd_a', value: 'pause@DAILY 08.00' }] },
+      { name: 'upd', stateName: 'UPDATING', replicationSpecs: [{ regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }], tags: [{ key: 'schd_a', value: 'pause@DAILY 08.00' }] },
+      { name: 'pzd', stateName: 'IDLE', paused: true, replicationSpecs: [{ regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }], tags: [{ key: 'schd_a', value: 'scale M20@DAILY 08.00' }] }
+    ];
+    const api = {
+      listProjects: async () => [{ id: 'p_err', name: 'ErrProj' }, { id: 'p1', name: 'OkProj' }],
+      listClusters: async (pid) => {
+        if (pid === 'p_err') throw new Error('403 denied');
+        return clusters;
+      },
+      patchCluster: async () => {}
+    };
+    const stateStore = createMockStateStore();
+    stateStore.pruneExpired = async () => ({ error: 'prune fail' });
+    const res = await runScheduler({
+      api, stateStore,
+      config: { dryRun: false, dailyDigestHour: 8, clientSecretExpiresAt: '2026-12-20T00:00:00Z' },
+      now: new Date('2026-12-15T08:00:00Z'),
+      webhookUrl: 'https://hooks.slack.com/services/a/b/c',
+      notificationWorker: async () => { throw new Error('notif boom'); }
+    });
+    assert.equal(res.skippedCount, 3);
+    assert.ok(res.warnings.some((w) => /Failed to list clusters/.test(w)));
+    assert.ok(res.warnings.some((w) => /State retention cleanup failed/.test(w)));
+    assert.ok(res.warnings.some((w) => /Daily digest notification failed/.test(w)));
+    assert.ok(res.warnings.some((w) => /Client secret expiry reminder failed/.test(w)));
+    assert.ok(res.warnings.some((w) => /Webhook notification failed/.test(w)));
+
+    // Runtime deadline & worker error
+    const deadRes = await runScheduler({
+      api: { listProjects: async () => [{ id: 'p1', name: 'P' }], listClusters: async () => [] },
+      config: { maxRuntimeSeconds: -1 },
+      now: new Date('2026-12-15T08:00:00Z')
+    });
+    assert.ok(deadRes.warnings.some((w) => /Soft runtime deadline/.test(w)));
+
+    const workerErrRes = await runScheduler({
+      api: { listProjects: async () => [{ id: 'p1', name: 'P' }], listClusters: async () => [clusters[1]] },
+      config: {},
+      clusterWorker: async () => { throw new Error('worker crash'); },
+      now: new Date('2026-12-15T08:00:00Z')
+    });
+    assert.equal(workerErrRes.errorCount, 1);
+
+    // Preview warnings (non-dedicated, paused, snooze, blackout, includeDiff: false)
+    const prev = await previewUpcomingEvents({
+      api: { listProjects: async () => [{ id: 'p1', name: 'P' }], listClusters: async () => clusters },
+      config: { blackoutWindows: [{ start: '2026-12-15T00:00:00Z', end: '2026-12-20T00:00:00Z', reason: 'freeze' }] },
+      now: new Date('2026-12-15T07:00:00Z'),
+      days: 1,
+      includeDiff: false
+    });
+    assert.ok(prev.events.length >= 2);
+    assert.equal(prev.events[0].diff, undefined);
+  });
 });

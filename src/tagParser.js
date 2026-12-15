@@ -321,6 +321,15 @@ function parseAction(actionStr, presets) {
   return { error: 'Unrecognized action: ' + actionStr };
 }
 
+const BOUND_TAG_SPECS = {
+  schd_min_tier: { prop: 'minTier', re: TIER_NAME_RE },
+  schd_max_tier: { prop: 'maxTier', re: TIER_NAME_RE },
+  schd_analytics_min_tier: { prop: 'analyticsMinTier', re: TIER_NAME_RE },
+  schd_analytics_max_tier: { prop: 'analyticsMaxTier', re: TIER_NAME_RE },
+  schd_search_min_tier: { prop: 'searchMinTier', re: SEARCH_TIER_NAME_RE },
+  schd_search_max_tier: { prop: 'searchMaxTier', re: SEARCH_TIER_NAME_RE }
+};
+
 function parseClusterTags(tags, presets) {
   const tagList = Array.isArray(tags) ? tags : [];
   const presetMap = presets || {};
@@ -350,11 +359,8 @@ function parseClusterTags(tags, presets) {
       result.enabled = val.toLowerCase() !== 'false';
     } else if (key === 'schd_tz') {
       hasAnySchedTag = true;
-      if (isSupportedTimezone(val)) {
-        result.timezone = normalizeTimezone(val);
-      } else {
-        result.warnings.push('Unsupported schd_tz "' + val + '"; defaulting to UTC');
-      }
+      if (isSupportedTimezone(val)) result.timezone = normalizeTimezone(val);
+      else result.warnings.push('Unsupported schd_tz "' + val + '"; defaulting to UTC');
     } else if (key === 'schd_dry_run') {
       hasAnySchedTag = true;
       result.dryRun = val.toLowerCase() === 'true';
@@ -364,35 +370,13 @@ function parseClusterTags(tags, presets) {
     } else if (key === 'schd_snooze_until') {
       hasAnySchedTag = true;
       const parsedSnooze = parseSchedule('ONCE ' + val);
-      if (parsedSnooze.error) {
-        result.warnings.push('Invalid schd_snooze_until "' + val + '": ' + parsedSnooze.error);
-      } else {
-        result.snoozeUntil = parsedSnooze;
-      }
-    } else if (key === 'schd_min_tier') {
+      if (parsedSnooze.error) result.warnings.push('Invalid schd_snooze_until "' + val + '": ' + parsedSnooze.error);
+      else result.snoozeUntil = parsedSnooze;
+    } else if (BOUND_TAG_SPECS[key]) {
       hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.minTier = val.toUpperCase();
-      else result.warnings.push('Invalid schd_min_tier "' + val + '"');
-    } else if (key === 'schd_max_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.maxTier = val.toUpperCase();
-      else result.warnings.push('Invalid schd_max_tier "' + val + '"');
-    } else if (key === 'schd_analytics_min_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMinTier = val.toUpperCase();
-      else result.warnings.push('Invalid schd_analytics_min_tier "' + val + '"');
-    } else if (key === 'schd_analytics_max_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMaxTier = val.toUpperCase();
-      else result.warnings.push('Invalid schd_analytics_max_tier "' + val + '"');
-    } else if (key === 'schd_search_min_tier') {
-      hasAnySchedTag = true;
-      if (SEARCH_TIER_NAME_RE.test(val)) result.bounds.searchMinTier = val.toUpperCase();
-      else result.warnings.push('Invalid schd_search_min_tier "' + val + '"');
-    } else if (key === 'schd_search_max_tier') {
-      hasAnySchedTag = true;
-      if (SEARCH_TIER_NAME_RE.test(val)) result.bounds.searchMaxTier = val.toUpperCase();
-      else result.warnings.push('Invalid schd_search_max_tier "' + val + '"');
+      const spec = BOUND_TAG_SPECS[key];
+      if (spec.re.test(val)) result.bounds[spec.prop] = val.toUpperCase();
+      else result.warnings.push('Invalid ' + key + ' "' + val + '"');
     }
   }
 

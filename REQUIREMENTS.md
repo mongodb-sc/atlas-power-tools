@@ -1,7 +1,7 @@
-# Atlas Power Tools — Requirements Specification (v1.1)
+# Atlas Power Tools — Requirements Specification (v1.2)
 
 ## 1. Overview
-**Atlas Power Tools** is a 100% serverless, tag-driven MongoDB Atlas cluster scheduler running exclusively on **MongoDB Atlas Triggers & Functions** (Atlas App Services). It automatically **pauses/resumes**, **scales up/down**, and **modifies cluster parameters** on repeatable or one-time schedules across an Atlas organization, with built-in **7-day upcoming event previews**, **audit state persistence**, and **enterprise security guardrails**.
+**Atlas Power Tools** is a 100% serverless, tag-driven MongoDB Atlas automation & cluster scheduling toolkit running exclusively on **MongoDB Atlas Triggers & Functions** (Atlas App Services). It automatically **pauses/resumes**, **scales electable, analytics, and dedicated Atlas Search tiers**, and **modifies cluster parameters** on repeatable or one-time schedules across an Atlas organization, with built-in **upcoming event previews**, **M0 audit & full API request/response logging**, **emergency kill switches**, and **enterprise security guardrails**.
 
 ---
 
@@ -68,10 +68,14 @@ All tag keys and values strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-
 ### 5.1 Cluster Control Tags
 | Tag Key | Example Value | Purpose |
 |---|---|---|
-| `schd_enabled` | `true` / `false` | Optional kill-switch (defaults to `true` when any `schd_*` rule tag exists). |
+| `schd_enabled` | `true` / `false` | Per-cluster kill switch (defaults to `true` when any `schd_*` rule tag exists). |
 | `schd_tz` | `America_New_York`, `Europe_London`, `Asia_Kolkata`, `UTC+05.30`, `UTC` | Cluster timezone (IANA zones use `_` instead of `/` with built-in pure-JS DST rules). Default: `UTC`. |
 | `schd_dry_run` | `true` / `false` | Per-cluster dry-run override. |
 | `schd_preset` | `weekday_dev` or `weekday_dev;weekend_backup` | Attaches named schedule profiles from Atlas Value `SCHEDULER_PRESETS`. |
+| `schd_snooze_until` | `2026-12-26 00.00` | Temporarily suppresses all scheduled mutations on this cluster until the given timestamp (in `schd_tz`). |
+| `schd_min_tier` / `schd_max_tier` | `M20` / `M60` | Per-cluster electable tier bounds (strictly intersected with existing `autoScaling.compute` bounds and org `maxInstanceSize`). |
+| `schd_analytics_min_tier` / `schd_analytics_max_tier` | `M10` / `M40` | Per-cluster analytics tier bounds (strictly intersected with existing `analyticsAutoScaling.compute` bounds and org `maxInstanceSize`). |
+| `schd_search_min_tier` / `schd_search_max_tier` | `S20_HIGHCPU_NVME` / `S60_HIGHCPU_NVME` | Per-cluster dedicated Atlas Search tier bounds enforced on explicit, relative, and fallback Search scaling. |
 
 ### 5.2 Inline Rule Tags (`schd_<ruleName>`)
 Format: `<action>@<when>`
@@ -96,10 +100,14 @@ Format: `<action>@<when>`
     - Optional region filter: `scale M40;region US_EAST_1`
   - **Control Tags for Snooze & Scale Bounds:**
     - `schd_snooze_until` = `YYYY-MM-DD HH.MM [TZ]` — temporarily pauses all scheduled mutations on that cluster until the specified time (plus org-wide `blackoutWindows: [{ start, end, reason }]` in `SCHEDULER_CONFIG`).
-    - `schd_min_tier` / `schd_max_tier` and `schd_analytics_min_tier` / `schd_analytics_max_tier` — per-cluster min/max tier bounds; when omitted, automatically inherits the cluster's existing `autoScaling.compute` / `analyticsAutoScaling.compute` min/max bounds (still capped by org-wide `maxInstanceSize`).
+    - `schd_min_tier` / `schd_max_tier`, `schd_analytics_min_tier` / `schd_analytics_max_tier`, and `schd_search_min_tier` / `schd_search_max_tier` — per-cluster tier bounds. Effective bounds are always the **strictest intersection** of cluster tags, existing enabled cluster auto-scaling min/max tiers, and org-wide `maxInstanceSize` — enforced on both direct scales and every automatic tier fallback step.
   - **Arbitrary Cluster Parameters (dot-path `PATCH`, subject to security policy):**
-    - `patch diskWarmingMode FULLY_WARMED`
+    - Examples: `patch diskWarmingMode FULLY_WARMED`, `patch backupEnabled true`, `patch pitEnabled true`, `patch biConnector.enabled true;biConnector.readPreference analytics`, `patch autoScaling.diskGBEnabled true`, `patch advancedConfiguration.minimumEnabledTlsProtocol TLS1_2`.
   - **Named Patch Preset:** `preset <presetName>` (references a raw Atlas Admin API v2 `PATCH` JSON object in `SCHEDULER_PRESETS`).
+- **Emergency Kill Switches:**
+  - Single cluster: `schd_enabled = false` tag (or `schd_snooze_until`).
+  - Org-wide safe mode: `SCHEDULER_CONFIG.dryRun = true`.
+  - Immediate hard stop: disable `atlasPowerToolsTrigger` in Atlas Triggers UI, or revoke `atlas-power-tools-runtime` Service Account credentials.
 
 ---
 
@@ -129,8 +137,9 @@ Format: `<action>@<when>`
 ## 7. State & Audit Database Schema (`atlas_power_tools` on Linked M0)
 With retention pruned by every run (`pruneExpired`) to stay well within M0's 512 MB cap:
 - **`runs`** (retention: 90 days): Trigger run summaries (`runId`, `startedAt`, `finishedAt`, `windowStart`, `windowEnd`, `dryRun`, counts).
-- **`executions`** (retention: 90 days): Per-cluster action audit records (`runId`, `timestamp`, `projectId`, `projectName`, `clusterName`, `ruleName`, `source`, `scheduleType`, `actionSummary`, `patchPayload`, `previousState`, `status`, `errorMessage`, `durationMs`).
+- **`executions`** (retention: 90 days): Per-cluster action audit records (`runId`, `timestamp`, `projectId`, `projectName`, `clusterName`, `ruleName`, `source`, `scheduleType`, `actionSummary`, `patchPayload`, `previousState`, `status`, `errorMessage`, `fallbackAttempts`, `durationMs`).
 - **`locks`** (retention: 7 days; `_id` is the lock key, so its built-in index enforces uniqueness): Idempotency keys `(projectId, clusterName, ruleKey, scheduledBucket)`.
+- **`api_requests`** (retention: 90 days): Complete audit log of every Atlas Admin API, OAuth token, and webhook HTTP call (`timestamp`, `source`, `method`, `url`, `authMode`, `publicKey`/`clientId`, `requestBody`, `responseBody` with OAuth `access_token` redacted and capped in size, `statusCode`, `durationMs`, `ok`, `error` including transport errors). Private keys, client secrets, `Authorization` headers, and webhook tokens are never stored.
 
 ---
 
@@ -141,9 +150,9 @@ With retention pruned by every run (`pruneExpired`) to stay well within M0's 512
 4. **`previewUpcomingEvents(options)`** — Runnable directly in the Atlas UI Function Console or CLI:
    - Options: `days` (default `7`, max `90`), `projectIds`, `clusterNames`, `outputTimezone` (default `SCHEDULER_CONFIG.defaultTimezone` or `"UTC"`), `includeDiff` (default `true`).
    - Returns: `summary`, chronologically sorted `events` (UTC + local timestamp, project, cluster, rule source, schedule type, action summary, before/after diff, `isCurrentlyNoOp`, event warnings), and org-wide `warnings`.
-5. **`getAuditHistory(options)`** — Queries recent `runs` and `executions` from the M0 state cluster (filtered by `days`, `projectId`, `clusterName`, `status`).
+5. **`getAuditHistory(options)`** — Queries recent `runs`, `executions`, and `api_requests` from the M0 state cluster (filtered by `days`, `projectId`, `clusterName`, `status`).
 
-Every function emits structured `start`/`done`/`error` logs through `redactSecrets` so no API keys, OAuth tokens, or webhook URLs are exposed in logs or the `atlas_power_tools` database. Each bundle stays under App Services' 100,000-character function source limit.
+Every function emits structured `start`/`done`/`error` logs through `redactSecrets` so no API keys, OAuth tokens, or webhook URLs are exposed in logs or the `atlas_power_tools` database. Each bundle stays strictly under App Services' 100,000-byte (UTF-8) function source limit.
 
 ---
 

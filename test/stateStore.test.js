@@ -106,10 +106,57 @@ describe('stateStore.pruneExpired', () => {
 });
 
 describe('stateStore without a linked cluster', () => {
-  it('is a no-op that returns empty results', async () => {
+  it('is a no-op that returns empty results across every method', async () => {
     const store = createStateStore(null, 'atlas_power_tools', 90);
     assert.equal(store.enabled, false);
     assert.deepEqual(await store.pruneExpired(new Date()), { runs: 0, executions: 0, locks: 0, apiRequests: 0 });
     assert.deepEqual(await store.getExistingLockKeys('b'), []);
+    await store.recordLockKeys(['k1'], 'b');
+    await store.insertRun({ runId: 'r1' });
+    await store.insertExecutions([{ runId: 'r1' }]);
+    await store.insertApiRequest({ url: 'https://x' });
+    const h = await store.queryAuditHistory({});
+    assert.deepEqual(h.runs, []);
+    assert.deepEqual(h.executions, []);
+    assert.deepEqual(h.apiRequests, []);
+  });
+});
+
+describe('stateStore write & query operations', () => {
+  it('supports insertRun, insertExecutions, insertApiRequest (including best-effort error swallow), getExistingLockKeys string/empty, and queryAuditHistory filters', async () => {
+    const inserted = [];
+    const finds = [];
+    const makeCol = (name) => ({
+      insertOne: async (doc) => {
+        if (doc && doc.fail) throw new Error('boom');
+        inserted.push({ name, doc });
+      },
+      insertMany: async (docs) => inserted.push({ name, docs }),
+      deleteMany: async () => ({ deletedCount: 0 }),
+      find: (filter) => {
+        finds.push({ name, filter });
+        return {
+          sort: () => ({ limit: () => ({ toArray: async () => [{ _id: '1', name }] }) }),
+          toArray: async () => [{ _id: 'lk1' }]
+        };
+      }
+    });
+    const store = createStateStore({ db: () => ({ collection: makeCol }) }, 'atlas_power_tools', 90);
+    assert.deepEqual(await store.getExistingLockKeys([]), []);
+    assert.deepEqual(await store.getExistingLockKeys('2026-12-15T10:00'), ['lk1']);
+    await store.insertRun({ runId: 'r1' });
+    await store.insertExecutions([]);
+    await store.insertExecutions([{ runId: 'r1' }]);
+    await store.insertApiRequest(null);
+    await store.insertApiRequest({ url: 'https://x' });
+    await store.insertApiRequest({ fail: true });
+    const h = await store.queryAuditHistory({ days: 14, projectId: 'p1', clusterName: 'c1', status: 'applied' });
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.executions.length, 1);
+    assert.equal(h.apiRequests.length, 1);
+    const execFind = finds.find((f) => f.name === 'executions');
+    assert.equal(execFind.filter.projectId, 'p1');
+    assert.equal(execFind.filter.clusterName, 'c1');
+    assert.equal(execFind.filter.status, 'applied');
   });
 });

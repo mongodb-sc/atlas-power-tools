@@ -212,4 +212,49 @@ describe('notifier', () => {
     assert.equal(failed.statusCode, 400);
     assert.equal(failed.reason, 'Webhook HTTP 400');
   });
+
+  it('logs webhook request/response/errors via onRequest, retries with delay, rejects non-https, and handles network failures', async () => {
+    const logged = [];
+    const summary = { bucketKey: '2026-12-15T10:00', clustersScanned: 1, actionsApplied: 1, dryRunCount: 0, skippedCount: 0, errorCount: 0 };
+
+    // Non-https rejected
+    const badProto = await sendWebhookNotification({
+      webhookUrl: 'http://hooks.slack.com/services/a/b/c',
+      summary, executions: [], http: { post: async () => ({ statusCode: 200 }) }
+    });
+    assert.equal(badProto.sent, false);
+    assert.match(badProto.reason, /https:\/\//);
+
+    // Retry with small delay + responseBody logging + URL redaction
+    let tries = 0;
+    const okRes = await sendWebhookNotification({
+      webhookUrl: 'https://hooks.slack.com/services/T1/B2/SECRET',
+      summary, executions: [],
+      retryDelayMs: 5,
+      onRequest: (e) => logged.push(e),
+      http: {
+        post: async () => {
+          tries += 1;
+          return { statusCode: tries === 1 ? 500 : 200, body: { text: () => tries === 1 ? 'x'.repeat(4500) : 'ok' } };
+        }
+      }
+    });
+    assert.equal(okRes.sent, true);
+    assert.equal(logged.length, 2);
+    assert.equal(logged[0].url, 'https://hooks.slack.com/services/[REDACTED]');
+    assert.equal(logged[0].responseBody.length, 4000);
+    assert.equal(logged[1].responseBody, 'ok');
+
+    // Network error caught & logged
+    const netRes = await sendWebhookNotification({
+      webhookUrl: 'https://hooks.slack.com/services/T1/B2/SECRET',
+      summary, executions: [],
+      onRequest: (e) => logged.push(e),
+      http: { post: async () => { throw new Error('socket hang up'); } }
+    });
+    assert.equal(netRes.sent, false);
+    assert.equal(netRes.statusCode, null);
+    assert.equal(netRes.reason, 'socket hang up');
+    assert.equal(logged[2].error, 'socket hang up');
+  });
 });
