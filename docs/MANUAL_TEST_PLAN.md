@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 1 |
-| Partial Pass | 0 |
+| Passed | 4 |
+| Partial Pass | 2 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 42 |
+| Untested | 37 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **1 / 43 passed (2%); 42 untested (restart from T01 on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **5 / 43 passed (12%); 2 partial, 36 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -37,13 +37,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 | ID | Priority | Phase | Test Case | Status | Version | Tested tags | Evidence / Notes |
 |---|---|---|---|---|---|---|---|
-| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-power-tools` / `scheduler-e2e-test` projects, their clusters, and old runtime Service Accounts / keys | Untested | — | — | — |
-| `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `power-tools-e2e-test` project with M10 `test-m10` | Untested | — | — | — |
+| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-power-tools` / `scheduler-e2e-test` projects, their clusters, and old runtime Service Accounts / keys | Pass | 2026-12-15 | — | Old `scheduler-e2e-test` and `atlas-power-tools` gone; stale `atlas-power-tools` recreated by an earlier install run was deleted (cluster `scheduler-state` removed first). Org list at 12:10 IST has no leftover test project |
+| `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `power-tools-e2e-test` project with M10 `test-m10` | Pass | 2026-12-15 | — | Project `power-tools-e2e-test` (`6b20d26186bd19f0d1c0dee9`). `test-m10` (`6b20d267c25857cc838bb5b7`, M10, AWS `AP_SOUTH_1`, MongoDB 9.0.9) reached `IDLE` at 12:16 IST (created 11:08 IST, about 68 minutes in `CREATING`) |
 | `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k bytes) | Pass | 2026-12-15 | 123/123 pass; `runScheduler.js` 99,914 B (< 100k) | — |
-| `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, Slack webhook, outbound IPs) | Untested | — | — | — |
-| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `power-tools-state`, 5 functions, Values, Secrets, `*/5` trigger | Untested | — | — | — |
-| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `power-tools-e2e-test` only | Untested | — | — | — |
-| `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Untested | — | — | — |
+| `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, Slack webhook, outbound IPs) | Pass | 2026-12-15 | — | Installer exit 0 in project `atlas-power-tools` (`6b20daace76b3d28f9cc01b7`). M0 `power-tools-state` IDLE, AWS `AP_SOUTH_1`. 28 outbound IPs bulk-added to the runtime SA. Atlas Triggers app `6b20dcd1e7b6f9c9422521c4`. Installer defaults were `*/15` and `windowMinutes` 15 (see `T05`) |
+| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `power-tools-state`, 5 functions, Values, Secrets, `*/5` trigger | Partial Pass | 2026-12-15 | — | Project, M0 IDLE, 5 functions, Values, Secrets verified. Installer created trigger `atlasPowerToolsTrigger` on `*/15` with `windowMinutes` 15. Changed to `*/5 * * * *` (trigger `6b20dd08b83439a02ca76ca8`) and `windowMinutes: 5` (config deploy `6b20dd8174aac82e3d2c2db0`, successful). `dryRun: true` confirmed. Installer default is a follow-up to fix |
+| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `power-tools-e2e-test` only | Pass | 2026-12-15 | — | SA org role `ORG_READ_ONLY`. `npm run grant:projects` granted `GROUP_CLUSTER_MANAGER` to `power-tools-e2e-test` only (event `SERVICE_ACCOUNT_ADDED_TO_GROUP` 06:26 UTC). All other projects excluded |
+| `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `power-tools-state`, no 403) | Partial Pass | 2026-12-15 | — | 12:16 IST preview (`days: 7`): `clustersScanned` 3, 0 events, 0 warnings, no 403. The preview output does not list cluster names, so `test-m10` inclusion and the `power-tools-state` exclusion are not yet directly confirmed. Confirm with a scheduled tag in `T09`. Observation: 3 clusters are scanned across projects, including ones where the runtime SA has no grant (`DemoEnv`, `Prithvi Demo` Cluster0 expected). Check this before any live mutation is allowed outside `power-tools-e2e-test` |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Untested | — | — | — |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Untested | — | — | — |
 | `T10` | P1 | 2 — Dry Run | Per-cluster `schd_dry_run` (`true`/`false`) & `schd_enabled = false` kill-switch | Untested | — | — | — |
@@ -365,6 +365,8 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 12:47 | `T02`, `T07` | Pass / Partial Pass | `test-m10` reached `IDLE` at 12:16 IST. `T07` preview (`days: 7`, no tags yet): `clustersScanned` 3, 0 events, 0 warnings, no 403. See the `T07` row for the open question about cluster scope |
+| 2026-12-15 12:10 | `T01`, `T02`, `T04`, `T05`, `T06` | Pass / In progress / Pass / Partial Pass / Pass | Restart, phase 0–1. Stale `atlas-power-tools` (recreated by an earlier install run, `scheduler-state` `CREATING`) deleted once its cluster finished deleting. Installer exit 0 (`npm run install:atlas`): project `atlas-power-tools` (`6b20daace76b3d28f9cc01b7`), M0 `power-tools-state` IDLE, 5 functions, Values, Secrets. Installer set trigger `*/15` and `windowMinutes` 15; both changed to `*/5` and 5 through the Admin API (deployed, `dryRun: true`). `grant:projects` granted `GROUP_CLUSTER_MANAGER` to `power-tools-e2e-test` only. `test-m10` still `CREATING` since 11:08 IST, so `T02` and the discovery and test steps wait for `IDLE` |
 | 2026-12-15 11:30 | `T03` | Pass | Restart from the beginning on 1.0.21 (`schd_` prefix, `*/5`, Slack, `atlas-power-tools` project, state cluster `power-tools-state`, test project `power-tools-e2e-test`). `npm test`: 123/123 pass; `runScheduler.js` 99,914 bytes. Pushed `d8177d5` (renames). Earlier `atlas-power-tools` and `scheduler-e2e-test` projects and their clusters were deleted by the user. New `power-tools-e2e-test` (`6b20d26186bd19f0d1c0dee9`) with `test-m10` (M10, AWS `AP_SOUTH_1`) created at 11:0x IST and provisioning. `T01` and `T02` are not yet marked Pass (waiting on deletion to finish and user go-ahead). Test plan corrected: progress table, stale `atlas-scheduler` and Google Chat references, 5-minute cadence, and the digest test (fires only in the `H:00` bucket) |
 | 2026-12-14 09:40 | `T40`, `T41` | Pass / Pass | Teardown. `test-m10` terminated (09:34 IST); project `scheduler-e2e-test` deleted. Read-only DB user `scheduler_readonly_check` and IP entry `104.30.164.1` removed from `atlas-scheduler`. Org Owner key `ajay-local-api-key` revoked. Local `~/.atlas-scheduler-test.env` and `~/.atlas-scheduler-state-uri` deleted. Still open for the user: regenerate the Google Chat webhook and update `WEBHOOK_URL` in Atlas. The `atlas-scheduler` project, its M0, and the `*/15` trigger remain (`dryRun: true`, no clusters to act on) |
 | 2026-12-14 09:30 | `T14`, `T35` | Pass / Pass | `T14`: 08:00 IST `t14_inline` (dry-run, M10 → M30) won over `sched_preset = weekday_scale` (no `peak_up` row recorded). `T35` re-test 2: 09:00 IST wrote `daily_digest:2026-12-14` once; 09:15 wrote nothing. Test tags on `test-m10` reduced to `sched_tz` |
