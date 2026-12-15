@@ -150,6 +150,8 @@ describe('tagParser', () => {
       { key: 'schd_max_tier', value: 'M60' },
       { key: 'schd_analytics_min_tier', value: 'M10' },
       { key: 'schd_analytics_max_tier', value: 'M40' },
+      { key: 'schd_search_min_tier', value: 'S20_HIGHCPU_NVME' },
+      { key: 'schd_search_max_tier', value: 'S60_HIGHCPU_NVME' },
       { key: 'schd_s_abs', value: 'scale search S30_HIGHCPU_NVME;search_nodes 4@DAILY 08.00' },
       { key: 'schd_s_rel', value: 'scale search down 1@DAILY 20.00' }
     ];
@@ -161,7 +163,9 @@ describe('tagParser', () => {
       minTier: 'M20',
       maxTier: 'M60',
       analyticsMinTier: 'M10',
-      analyticsMaxTier: 'M40'
+      analyticsMaxTier: 'M40',
+      searchMinTier: 'S20_HIGHCPU_NVME',
+      searchMaxTier: 'S60_HIGHCPU_NVME'
     });
     const byName = {};
     parsed.rules.forEach((r) => { byName[r.name] = r.action; });

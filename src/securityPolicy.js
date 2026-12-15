@@ -1,6 +1,12 @@
 'use strict';
 
-const { INSTANCE_TIER_ORDER, stepInstanceTier } = require('./constants');
+const {
+  INSTANCE_TIER_ORDER,
+  SEARCH_HIGHCPU_TIERS,
+  SEARCH_LOWCPU_TIERS,
+  stepInstanceTier,
+  stepSearchTier
+} = require('./constants');
 
 const SENSITIVE_KEY_RE = /(secret|password|token|authorization|private|apikey|api_key|webhook)/i;
 
@@ -8,6 +14,17 @@ function tierRank(tier) {
   if (!tier) return -1;
   const base = String(tier).toUpperCase().replace(/_NVME$/, '');
   return INSTANCE_TIER_ORDER.indexOf(base);
+}
+
+function searchTierRank(tier) {
+  if (!tier) return -1;
+  const upper = String(tier).toUpperCase();
+  const hi = SEARCH_HIGHCPU_TIERS.indexOf(upper);
+  if (hi !== -1) return hi;
+  const lo = SEARCH_LOWCPU_TIERS.indexOf(upper);
+  if (lo !== -1) return lo;
+  const m = /^S(\d+)_/i.exec(upper);
+  return m ? parseInt(m[1], 10) : -1;
 }
 
 function isProtectedCluster(cluster, config) {
@@ -33,12 +50,18 @@ function resolveEffectiveBounds(cluster, rc, cfg, bounds, isAnalytics) {
   let minTier = isAnalytics ? (b.analyticsMinTier || null) : (b.minTier || null);
   let maxTier = isAnalytics ? (b.analyticsMaxTier || null) : (b.maxTier || null);
 
-  // Fallback to cluster's existing auto-scaling compute bounds when explicit tag bounds are not set
+  // Always intersect with existing compute auto-scaling bounds when enabled
   if (rc) {
     const autoCfg = isAnalytics ? rc.analyticsAutoScaling : rc.autoScaling;
     if (autoCfg && autoCfg.compute && autoCfg.compute.enabled) {
-      if (!minTier && autoCfg.compute.minInstanceSize) minTier = autoCfg.compute.minInstanceSize;
-      if (!maxTier && autoCfg.compute.maxInstanceSize) maxTier = autoCfg.compute.maxInstanceSize;
+      const aMin = autoCfg.compute.minInstanceSize;
+      const aMax = autoCfg.compute.maxInstanceSize;
+      if (aMin && (!minTier || (tierRank(aMin) !== -1 && tierRank(aMin) > tierRank(minTier)))) {
+        minTier = aMin;
+      }
+      if (aMax && (!maxTier || (tierRank(aMax) !== -1 && tierRank(aMax) < tierRank(maxTier)))) {
+        maxTier = aMax;
+      }
     }
   }
 
@@ -49,6 +72,47 @@ function resolveEffectiveBounds(cluster, rc, cfg, bounds, isAnalytics) {
     }
   }
   return { minTier: minTier, maxTier: maxTier };
+}
+
+function checkSearchTierAgainstBounds(tier, bounds) {
+  const b = bounds || {};
+  const rank = searchTierRank(tier);
+  if (rank === -1) return null;
+  if (b.searchMaxTier) {
+    const maxR = searchTierRank(b.searchMaxTier);
+    if (maxR !== -1 && rank > maxR) {
+      return 'Target search instanceSize "' + tier + '" exceeds max bound "' + b.searchMaxTier + '"';
+    }
+  }
+  if (b.searchMinTier) {
+    const minR = searchTierRank(b.searchMinTier);
+    if (minR !== -1 && rank < minR) {
+      return 'Target search instanceSize "' + tier + '" is below min bound "' + b.searchMinTier + '"';
+    }
+  }
+  return null;
+}
+
+function validateSearchActionAgainstPolicy(action, searchDeployment, clusterBounds) {
+  if (!action || action.type !== 'scale') return { allowed: true };
+  const specs = (searchDeployment && Array.isArray(searchDeployment.specs)) ? searchDeployment.specs : [];
+  if (specs.length === 0) {
+    if (action.searchInstanceSize) {
+      const err = checkSearchTierAgainstBounds(action.searchInstanceSize, clusterBounds);
+      if (err) return { allowed: false, reason: err };
+    }
+    return { allowed: true };
+  }
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const target = action.searchInstanceSize ||
+      (action.searchTierDelta && sp.instanceSize ? stepSearchTier(sp.instanceSize, action.searchTierDelta) : null);
+    if (target) {
+      const err = checkSearchTierAgainstBounds(target, clusterBounds);
+      if (err) return { allowed: false, reason: err };
+    }
+  }
+  return { allowed: true };
 }
 
 function checkTierAgainstBounds(tier, bounds, label) {
@@ -139,6 +203,10 @@ function validateActionAgainstPolicy(action, config, cluster, clusterBounds) {
         };
       }
     }
+    if (action.searchInstanceSize) {
+      const sErr = checkSearchTierAgainstBounds(action.searchInstanceSize, clusterBounds);
+      if (sErr) return { allowed: false, reason: sErr };
+    }
     if (action.diskSizeGB !== undefined && cfg.maxDiskSizeGB && action.diskSizeGB > cfg.maxDiskSizeGB) {
       return {
         allowed: false,
@@ -192,5 +260,6 @@ function redactSecrets(input) {
 module.exports = {
   isProtectedCluster,
   validateActionAgainstPolicy,
+  validateSearchActionAgainstPolicy,
   redactSecrets
 };

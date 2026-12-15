@@ -81,6 +81,13 @@ function redactWebhookUrl(url) {
   return m[1] + (m[2] || '') + '/[REDACTED]';
 }
 
+function readWebhookRespBody(res) {
+  if (!res || res.body == null) return null;
+  const txt = typeof res.body.text === 'function' ? res.body.text() : (typeof res.body === 'string' ? res.body : null);
+  if (!txt) return null;
+  return txt.length > 4000 ? txt.slice(0, 4000) : txt;
+}
+
 async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
   const req = {
     url: webhookUrl,
@@ -89,9 +96,9 @@ async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
   };
   const onRequest = meta && typeof meta.onRequest === 'function' ? meta.onRequest : null;
   const safeUrl = redactWebhookUrl(webhookUrl);
-  async function logAttempt(attempt, status, durationMs) {
+  async function logAttempt(attempt, status, respBody, durationMs, errMsg) {
     if (!onRequest) return;
-    const ok = status >= 200 && status < 300;
+    const ok = typeof status === 'number' && status >= 200 && status < 300;
     try {
       await onRequest({
         timestamp: new Date(),
@@ -102,32 +109,44 @@ async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
         url: safeUrl,
         requestBody: body,
         statusCode: status,
+        responseBody: respBody,
         durationMs: durationMs,
         attempt: attempt,
         ok: ok,
-        error: ok ? null : 'Webhook HTTP ' + status
+        error: ok ? null : (errMsg || ('Webhook HTTP ' + status))
       });
     } catch (e) {
       // Best-effort logging
     }
   }
 
-  let t0 = Date.now();
-  let res = await http.post(req);
-  let status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
-  await logAttempt(1, status, Date.now() - t0);
-  if (status === 429 || status >= 500) {
+  async function tryPost(attempt) {
+    const t0 = Date.now();
+    try {
+      const res = await http.post(req);
+      const status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+      const respBody = readWebhookRespBody(res);
+      await logAttempt(attempt, status, respBody, Date.now() - t0, null);
+      return { status: status, error: null };
+    } catch (err) {
+      await logAttempt(attempt, null, null, Date.now() - t0, err.message);
+      return { status: null, error: err.message };
+    }
+  }
+
+  let r = await tryPost(1);
+  if (r.status === 429 || (r.status !== null && r.status >= 500)) {
     const delay = typeof retryDelayMs === 'number' ? retryDelayMs : 1500;
     if (delay > 0) await sleep(delay);
-    t0 = Date.now();
-    res = await http.post(req);
-    status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
-    await logAttempt(2, status, Date.now() - t0);
+    r = await tryPost(2);
   }
-  if (status < 200 || status >= 300) {
-    return { ok: false, statusCode: status, reason: 'Webhook HTTP ' + status };
+  if (r.status === null) {
+    return { ok: false, statusCode: null, reason: r.error || 'Webhook network error' };
   }
-  return { ok: true, statusCode: status };
+  if (r.status < 200 || r.status >= 300) {
+    return { ok: false, statusCode: r.status, reason: 'Webhook HTTP ' + r.status };
+  }
+  return { ok: true, statusCode: r.status };
 }
 
 async function sendWebhookNotification(opts) {

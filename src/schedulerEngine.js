@@ -12,8 +12,18 @@ const {
   generateUpcomingEvents
 } = require('./scheduleEvaluator');
 const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
-const { validateActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
-const { sendWebhookNotification, sendDailyDigestNotification, sendClientSecretExpiryReminder, buildClientSecretExpiryReminder } = require('./notifier');
+const { validateActionAgainstPolicy, validateSearchActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
+function getNotifier() {
+  return require('./notifier');
+}
+
+function isClientSecretExpiringSoon(expiresAt, now, reminderDays) {
+  const days = typeof reminderDays === 'number' ? reminderDays : 30;
+  if (!expiresAt || days <= 0) return false;
+  const exp = new Date(expiresAt);
+  if (isNaN(exp.getTime()) || isNaN(now.getTime())) return false;
+  return (exp.getTime() - now.getTime()) <= days * 86400000;
+}
 
 function mergeDefaults(userConfig) {
   return Object.assign({}, DEFAULT_CONFIG, userConfig || {});
@@ -380,6 +390,14 @@ async function evaluateAndApplyClusterRules(ctx) {
             executions.push(execRecord);
             continue;
           }
+          const searchPolicy = validateSearchActionAgainstPolicy(rule.action, searchDeployment, parsed.bounds);
+          if (!searchPolicy.allowed) {
+            execRecord.status = 'skipped';
+            execRecord.errorMessage = 'Blocked by security policy: ' + searchPolicy.reason;
+            skippedCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
           const searchBuilt = buildSearchDeploymentPatch(searchDeployment, rule.action);
           execRecord.actionSummary = searchBuilt.summary;
           execRecord.patchPayload = redactSecrets(searchBuilt.patch);
@@ -426,6 +444,11 @@ async function evaluateAndApplyClusterRules(ctx) {
                 if (searchDir < 0 && activeAction.searchTierDelta && nextAction.searchTierDelta === 0) {
                   execRecord.fallbackAttempts = fallbackAttempts;
                   throw new Error(err.message + ' (no lower search tier with capacity available)');
+                }
+                const nextSearchPolicy = validateSearchActionAgainstPolicy(nextAction, searchDeployment, parsed.bounds);
+                if (!nextSearchPolicy.allowed) {
+                  execRecord.fallbackAttempts = fallbackAttempts;
+                  throw new Error(err.message + ' (fallback stopped by policy: ' + nextSearchPolicy.reason + ')');
                 }
                 const nextBuilt = buildSearchDeploymentPatch(searchDeployment, nextAction);
                 if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
@@ -655,7 +678,7 @@ async function runScheduler(opts) {
     try {
       const notifyDigest = opts.notificationWorker
         ? function (p) { return opts.notificationWorker({ type: "daily_digest", payload: p }); }
-        : sendDailyDigestNotification;
+        : getNotifier().sendDailyDigestNotification;
       const digestRes = await notifyDigest({
         webhookUrl: opts.webhookUrl,
         webhookChannel: config.webhookChannel,
@@ -673,19 +696,11 @@ async function runScheduler(opts) {
   }
 
   if (opts.webhookUrl && config.webhookMode !== 'off' && !lockSet[secretLockKey]) {
-    const reminder = buildClientSecretExpiryReminder({
-      expiresAt: config.clientSecretExpiresAt,
-      expiresLocal: config.clientSecretExpiresAt
-        ? formatLocalTimestamp(new Date(config.clientSecretExpiresAt), secretTz)
-        : null,
-      now: now,
-      reminderDays: config.clientSecretReminderDays
-    });
-    if (reminder) {
+    if (isClientSecretExpiringSoon(config.clientSecretExpiresAt, now, config.clientSecretReminderDays)) {
       try {
         const notifySecret = opts.notificationWorker
           ? function (p) { return opts.notificationWorker({ type: 'client_secret_expiry', payload: p }); }
-          : sendClientSecretExpiryReminder;
+          : getNotifier().sendClientSecretExpiryReminder;
         const secretRes = await notifySecret({
           webhookUrl: opts.webhookUrl,
           webhookMode: config.webhookMode,
@@ -724,7 +739,7 @@ async function runScheduler(opts) {
     try {
       const notifyRun = opts.notificationWorker
         ? function (p) { return opts.notificationWorker({ type: "run_summary", payload: p }); }
-        : sendWebhookNotification;
+        : getNotifier().sendWebhookNotification;
       await notifyRun({
         webhookUrl: opts.webhookUrl,
         webhookMode: config.webhookMode,

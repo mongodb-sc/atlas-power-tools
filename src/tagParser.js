@@ -23,7 +23,9 @@ const CONTROL_KEYS = {
   schd_min_tier: true,
   schd_max_tier: true,
   schd_analytics_min_tier: true,
-  schd_analytics_max_tier: true
+  schd_analytics_max_tier: true,
+  schd_search_min_tier: true,
+  schd_search_max_tier: true
 };
 
 function parseTime(token) {
@@ -383,6 +385,14 @@ function parseClusterTags(tags, presets) {
       hasAnySchedTag = true;
       if (TIER_NAME_RE.test(val)) result.bounds.analyticsMaxTier = val.toUpperCase();
       else result.warnings.push('Invalid schd_analytics_max_tier "' + val + '"');
+    } else if (key === 'schd_search_min_tier') {
+      hasAnySchedTag = true;
+      if (SEARCH_TIER_NAME_RE.test(val)) result.bounds.searchMinTier = val.toUpperCase();
+      else result.warnings.push('Invalid schd_search_min_tier "' + val + '"');
+    } else if (key === 'schd_search_max_tier') {
+      hasAnySchedTag = true;
+      if (SEARCH_TIER_NAME_RE.test(val)) result.bounds.searchMaxTier = val.toUpperCase();
+      else result.warnings.push('Invalid schd_search_max_tier "' + val + '"');
     }
   }
 

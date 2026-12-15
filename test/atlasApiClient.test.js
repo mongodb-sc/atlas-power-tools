@@ -101,4 +101,34 @@ describe('atlasApiClient', () => {
     assert.equal(parsed.replicationSpecs[0].regionConfigs[0].priority, 7);
     assert.equal(parsed.replicationSpecs[0].regionConfigs[0].electableSpecs.nodeCount, 3);
   });
+
+  it('logs responseBody, statusCode, durationMs, and errors (redacting OAuth access_token)', async () => {
+    const logged = [];
+    const http = makeHttpMock([
+      jsonResp(200, { access_token: 'super-secret-jwt', token_type: 'Bearer', expires_in: 3600 }),
+      jsonResp(400, { errorCode: 'OUT_OF_CAPACITY', detail: 'No capacity for M20' })
+    ]);
+    const client = createAtlasApiClient({
+      http: http,
+      authMode: 'oauth',
+      clientId: 'sa-id',
+      clientSecret: 'sa-secret',
+      orgId: 'org1',
+      onRequest: (entry) => logged.push(entry)
+    });
+
+    await assert.rejects(() => client.patchCluster('p1', 'c1', { paused: true }), /OUT_OF_CAPACITY|No capacity/);
+    assert.equal(logged.length, 2);
+    assert.equal(logged[0].source, 'atlas_oauth');
+    assert.equal(logged[0].statusCode, 200);
+    assert.equal(typeof logged[0].durationMs, 'number');
+    assert.equal(logged[0].responseBody.access_token, '[REDACTED]');
+    assert.equal(logged[0].responseBody.token_type, 'Bearer');
+
+    assert.equal(logged[1].source, 'atlas_admin_api');
+    assert.equal(logged[1].statusCode, 400);
+    assert.equal(logged[1].ok, false);
+    assert.equal(logged[1].responseBody.errorCode, 'OUT_OF_CAPACITY');
+    assert.match(logged[1].error, /No capacity for M20/);
+  });
 });

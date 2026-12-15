@@ -101,12 +101,28 @@ stepSearchTier
 };
 }};
 _m["securityPolicy"]={l:0,e:null,f:function(require,module,exports){
-const { INSTANCE_TIER_ORDER, stepInstanceTier } = require('./constants');
+const {
+INSTANCE_TIER_ORDER,
+SEARCH_HIGHCPU_TIERS,
+SEARCH_LOWCPU_TIERS,
+stepInstanceTier,
+stepSearchTier
+} = require('./constants');
 const SENSITIVE_KEY_RE = /(secret|password|token|authorization|private|apikey|api_key|webhook)/i;
 function tierRank(tier) {
 if (!tier) return -1;
 const base = String(tier).toUpperCase().replace(/_NVME$/, '');
 return INSTANCE_TIER_ORDER.indexOf(base);
+}
+function searchTierRank(tier) {
+if (!tier) return -1;
+const upper = String(tier).toUpperCase();
+const hi = SEARCH_HIGHCPU_TIERS.indexOf(upper);
+if (hi !== -1) return hi;
+const lo = SEARCH_LOWCPU_TIERS.indexOf(upper);
+if (lo !== -1) return lo;
+const m = /^S(\d+)_/i.exec(upper);
+return m ? parseInt(m[1], 10) : -1;
 }
 function isProtectedCluster(cluster, config) {
 const protectedTags = (config && config.protectedTags) || [];
@@ -132,8 +148,14 @@ let maxTier = isAnalytics ? (b.analyticsMaxTier || null) : (b.maxTier || null);
 if (rc) {
 const autoCfg = isAnalytics ? rc.analyticsAutoScaling : rc.autoScaling;
 if (autoCfg && autoCfg.compute && autoCfg.compute.enabled) {
-if (!minTier && autoCfg.compute.minInstanceSize) minTier = autoCfg.compute.minInstanceSize;
-if (!maxTier && autoCfg.compute.maxInstanceSize) maxTier = autoCfg.compute.maxInstanceSize;
+const aMin = autoCfg.compute.minInstanceSize;
+const aMax = autoCfg.compute.maxInstanceSize;
+if (aMin && (!minTier || (tierRank(aMin) !== -1 && tierRank(aMin) > tierRank(minTier)))) {
+minTier = aMin;
+}
+if (aMax && (!maxTier || (tierRank(aMax) !== -1 && tierRank(aMax) < tierRank(maxTier)))) {
+maxTier = aMax;
+}
 }
 }
 if (cfg && cfg.maxInstanceSize) {
@@ -142,6 +164,45 @@ maxTier = cfg.maxInstanceSize;
 }
 }
 return { minTier: minTier, maxTier: maxTier };
+}
+function checkSearchTierAgainstBounds(tier, bounds) {
+const b = bounds || {};
+const rank = searchTierRank(tier);
+if (rank === -1) return null;
+if (b.searchMaxTier) {
+const maxR = searchTierRank(b.searchMaxTier);
+if (maxR !== -1 && rank > maxR) {
+return 'Target search instanceSize "' + tier + '" exceeds max bound "' + b.searchMaxTier + '"';
+}
+}
+if (b.searchMinTier) {
+const minR = searchTierRank(b.searchMinTier);
+if (minR !== -1 && rank < minR) {
+return 'Target search instanceSize "' + tier + '" is below min bound "' + b.searchMinTier + '"';
+}
+}
+return null;
+}
+function validateSearchActionAgainstPolicy(action, searchDeployment, clusterBounds) {
+if (!action || action.type !== 'scale') return { allowed: true };
+const specs = (searchDeployment && Array.isArray(searchDeployment.specs)) ? searchDeployment.specs : [];
+if (specs.length === 0) {
+if (action.searchInstanceSize) {
+const err = checkSearchTierAgainstBounds(action.searchInstanceSize, clusterBounds);
+if (err) return { allowed: false, reason: err };
+}
+return { allowed: true };
+}
+for (let i = 0; i < specs.length; i++) {
+const sp = specs[i];
+const target = action.searchInstanceSize ||
+(action.searchTierDelta && sp.instanceSize ? stepSearchTier(sp.instanceSize, action.searchTierDelta) : null);
+if (target) {
+const err = checkSearchTierAgainstBounds(target, clusterBounds);
+if (err) return { allowed: false, reason: err };
+}
+}
+return { allowed: true };
 }
 function checkTierAgainstBounds(tier, bounds, label) {
 const rank = tierRank(tier);
@@ -223,6 +284,10 @@ reason: 'Requested autoscale max "' + action.autoScaling.maxInstanceSize + '" ex
 };
 }
 }
+if (action.searchInstanceSize) {
+const sErr = checkSearchTierAgainstBounds(action.searchInstanceSize, clusterBounds);
+if (sErr) return { allowed: false, reason: sErr };
+}
 if (action.diskSizeGB !== undefined && cfg.maxDiskSizeGB && action.diskSizeGB > cfg.maxDiskSizeGB) {
 return {
 allowed: false,
@@ -271,6 +336,7 @@ return out;
 module.exports = {
 isProtectedCluster,
 validateActionAgainstPolicy,
+validateSearchActionAgainstPolicy,
 redactSecrets
 };
 }};
@@ -350,6 +416,12 @@ const m = s.match(/^(https?:\/\/[^/?#]+)(\/[^/?#]*)?/i);
 if (!m) return '[REDACTED]';
 return m[1] + (m[2] || '') + '/[REDACTED]';
 }
+function readWebhookRespBody(res) {
+if (!res || res.body == null) return null;
+const txt = typeof res.body.text === 'function' ? res.body.text() : (typeof res.body === 'string' ? res.body : null);
+if (!txt) return null;
+return txt.length > 4000 ? txt.slice(0, 4000) : txt;
+}
 async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
 const req = {
 url: webhookUrl,
@@ -358,9 +430,9 @@ body: JSON.stringify(body)
 };
 const onRequest = meta && typeof meta.onRequest === 'function' ? meta.onRequest : null;
 const safeUrl = redactWebhookUrl(webhookUrl);
-async function logAttempt(attempt, status, durationMs) {
+async function logAttempt(attempt, status, respBody, durationMs, errMsg) {
 if (!onRequest) return;
-const ok = status >= 200 && status < 300;
+const ok = typeof status === 'number' && status >= 200 && status < 300;
 try {
 await onRequest({
 timestamp: new Date(),
@@ -371,30 +443,41 @@ method: 'POST',
 url: safeUrl,
 requestBody: body,
 statusCode: status,
+responseBody: respBody,
 durationMs: durationMs,
 attempt: attempt,
 ok: ok,
-error: ok ? null : 'Webhook HTTP ' + status
+error: ok ? null : (errMsg || ('Webhook HTTP ' + status))
 });
 } catch (e) {
 }
 }
-let t0 = Date.now();
-let res = await http.post(req);
-let status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
-await logAttempt(1, status, Date.now() - t0);
-if (status === 429 || status >= 500) {
+async function tryPost(attempt) {
+const t0 = Date.now();
+try {
+const res = await http.post(req);
+const status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+const respBody = readWebhookRespBody(res);
+await logAttempt(attempt, status, respBody, Date.now() - t0, null);
+return { status: status, error: null };
+} catch (err) {
+await logAttempt(attempt, null, null, Date.now() - t0, err.message);
+return { status: null, error: err.message };
+}
+}
+let r = await tryPost(1);
+if (r.status === 429 || (r.status !== null && r.status >= 500)) {
 const delay = typeof retryDelayMs === 'number' ? retryDelayMs : 1500;
 if (delay > 0) await sleep(delay);
-t0 = Date.now();
-res = await http.post(req);
-status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
-await logAttempt(2, status, Date.now() - t0);
+r = await tryPost(2);
 }
-if (status < 200 || status >= 300) {
-return { ok: false, statusCode: status, reason: 'Webhook HTTP ' + status };
+if (r.status === null) {
+return { ok: false, statusCode: null, reason: r.error || 'Webhook network error' };
 }
-return { ok: true, statusCode: status };
+if (r.status < 200 || r.status >= 300) {
+return { ok: false, statusCode: r.status, reason: 'Webhook HTTP ' + r.status };
+}
+return { ok: true, statusCode: r.status };
 }
 async function sendWebhookNotification(opts) {
 const webhookUrl = opts.webhookUrl;

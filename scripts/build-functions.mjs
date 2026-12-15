@@ -94,7 +94,6 @@ const ENGINE_MODULES = [
   'patchBuilder',
   'securityPolicy',
   'atlasApiClient',
-  'notifier',
   'schedulerEngine'
 ];
 

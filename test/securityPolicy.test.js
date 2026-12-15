@@ -4,6 +4,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   validateActionAgainstPolicy,
+  validateSearchActionAgainstPolicy,
   isProtectedCluster,
   redactSecrets
 } = require('../src/securityPolicy');
@@ -85,7 +86,7 @@ describe('securityPolicy', () => {
     );
   });
 
-  it('enforces per-cluster tag bounds and falls back to cluster autoScaling bounds when tags are omitted', () => {
+  it('enforces the strictest intersection of tag bounds, cluster autoScaling bounds, and org maxInstanceSize', () => {
     const clusterWithAuto = {
       replicationSpecs: [
         {
@@ -111,10 +112,29 @@ describe('securityPolicy', () => {
     assert.equal(validateActionAgainstPolicy({ type: 'scale', analyticsInstanceSize: 'M50' }, DEFAULT_CONFIG, clusterWithAuto).allowed, false);
     assert.equal(validateActionAgainstPolicy({ type: 'scale', analyticsInstanceSize: 'M40' }, DEFAULT_CONFIG, clusterWithAuto).allowed, true);
 
-    // Explicit tag bounds override autoScaling bounds (while still respecting org maxInstanceSize M80)
-    const tagBounds = { minTier: 'M10', maxTier: 'M60' };
-    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M10' }, DEFAULT_CONFIG, clusterWithAuto, tagBounds).allowed, true);
-    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M60' }, DEFAULT_CONFIG, clusterWithAuto, tagBounds).allowed, true);
+    // Looser tag bounds (M10..M60) cannot widen existing autoScaling bounds (M20..M50)
+    const looserTags = { minTier: 'M10', maxTier: 'M60' };
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M10' }, DEFAULT_CONFIG, clusterWithAuto, looserTags).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M60' }, DEFAULT_CONFIG, clusterWithAuto, looserTags).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M50' }, DEFAULT_CONFIG, clusterWithAuto, looserTags).allowed, true);
+
+    // Tighter tag bounds (M30..M40) further narrow autoScaling bounds (M20..M50)
+    const tighterTags = { minTier: 'M30', maxTier: 'M40' };
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M20' }, DEFAULT_CONFIG, clusterWithAuto, tighterTags).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M50' }, DEFAULT_CONFIG, clusterWithAuto, tighterTags).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M40' }, DEFAULT_CONFIG, clusterWithAuto, tighterTags).allowed, true);
+  });
+
+  it('enforces schd_search_min_tier and schd_search_max_tier on explicit and relative search scaling', () => {
+    const deployment = { specs: [{ instanceSize: 'S30_HIGHCPU_NVME', nodeCount: 2 }] };
+    const bounds = { searchMinTier: 'S30_HIGHCPU_NVME', searchMaxTier: 'S50_HIGHCPU_NVME' };
+
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchInstanceSize: 'S20_HIGHCPU_NVME' }, deployment, bounds).allowed, false);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchInstanceSize: 'S60_HIGHCPU_NVME' }, deployment, bounds).allowed, false);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchInstanceSize: 'S40_HIGHCPU_NVME' }, deployment, bounds).allowed, true);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: -1 }, deployment, bounds).allowed, false);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: 2 }, deployment, bounds).allowed, true);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: 3 }, deployment, bounds).allowed, false);
   });
 
   it('detects protected production clusters via protectedTags', () => {
