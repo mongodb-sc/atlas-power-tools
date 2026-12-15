@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 30 |
+| Passed | 32 |
 | Partial Pass | 4 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 9 |
+| Untested | 7 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **30 / 43 passed (70%); 4 partial, 9 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **32 / 43 passed (74%); 4 partial, 7 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -71,9 +71,9 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T32` | P1 | 7 — Security | `protectedTags` (`environment: production`) blocks `pause` (`block_pause`) & all (`block_all`) | Pass | 2026-12-15 | `environment=production`, `schd_t32_pause`, `schd_t32_scale` | Preview with `block_pause`: `t32_pause` blocked (`Pause blocked on protected cluster`), `t32_scale` allowed. Deployed `block_all`: both `t32_pause` and `t32_scale` blocked (`Cluster matches protectedTags (protectedTagMode=block_all)`). Restored `block_pause` and removed tags |
 | `T33` | P1 | 7 — Security | Malformed tag fault isolation (`schd_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Pass | 2026-12-15 | `schd_broken=NOT_A_VALID_RULE` | Every run 21:20–21:40 IST logged `warningCount: 1`, `errorCount: 0` while all valid `T30`/`T31` rules evaluated normally |
 | `T34` | P2 | 8 — Alerts | Run summary webhook (Slack) & `webhookMode` (`actions_and_errors`, `errors_only`, `all`, `off`) | Partial Pass | 2026-12-15 | — | Slack `run_summary` sent for the 13:10 dry-run (`sendNotifications` `sent: true`, channel `slack`, `actions_and_errors`). `api_requests` webhook row: status 200, attempt 1. Other `webhookMode` values not yet tested |
-| `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Untested | — | — | — |
+| `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Pass | 2026-12-15 | — | Temporarily set `dailyDigestHour: 22`. 22:00 IST run (`16:30Z`) sent `daily_digest` to Slack (`200 OK`, logged in `api_requests`); 22:05 IST run (`16:35Z`) did not resend (day lock held). Restored `dailyDigestHour: 9` |
 | `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Pass | 2026-12-15 | — | 13:10 log entry for `runScheduler` shows `fn`-tagged messages for `evaluateAndApplyCluster` (start and done per cluster) and `sendNotifications` (start and done, `sent: true`). Redacted |
-| `T43` | P1 | 8 — Alerts | Client-secret expiry reminder: one Slack message per local day while `clientSecretExpiresAt` is within 30 days | Untested | — | — | — |
+| `T43` | P1 | 8 — Alerts | Client-secret expiry reminder: one Slack message per local day while `clientSecretExpiresAt` is within 30 days | Pass | 2026-12-15 | — | Temporarily set `clientSecretExpiresAt: 2026-12-25T06:23:06Z` (10 days out). 21:55 IST run (`16:25Z`) sent `client_secret_expiry` to Slack (`200 OK`, logged in `api_requests`); 22:00 IST run (`16:30Z`) did not resend (day lock held). Restored `2027-12-15T06:23:06Z` |
 | `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Untested | — | — | — |
 | `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Untested | — | — | — |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 22:06 | `T43`, `T35` | Pass / Pass | `T43`: `clientSecretExpiresAt` set 10 days out; 21:55 IST sent `client_secret_expiry` to Slack (`200 OK`); 22:00 IST suppressed by day lock. `T35`: `dailyDigestHour: 22`; 22:00 IST sent `daily_digest` to Slack (`200 OK`); 22:05 IST suppressed by day lock. Config restored (`dailyDigestHour: 9`, `clientSecretExpiresAt: 2027-12-15T06:23:06Z`) |
 | 2026-12-15 21:52 | `T32`, `T42` | Pass / Pass | `T32`: `environment=production` blocked `pause` only under `block_pause`, and both `pause` and `scale` under `block_all`; restored `block_pause`. `T42`: 21:45 IST `run_1797351300041_4790` caught up `t42_catchup` (`isCatchUp: true`, `scheduledBucketKey: 2026-12-15T15:55`, `applied`, `UPDATING M20`); 21:50 IST `run_1797351600012_8345` applied 0 (lock). Restored `dryRun: true` and cleaned tags |
 | 2026-12-15 21:41 | `T29`, `T30`, `T31`, `T33` | Pass (all 4) | `T29`: `schd_t29_expired` survived 5 runs with `autoCleanupOneTimeTags: false` (restored `true`). `T30`: `terminationProtectionEnabled false`, `paused true`, and `backupEnabled false` blocked (`run_1797349800038_5638`, `run_1797350100012_8095`, `run_1797350400125_3976`). `T31`: `scale M200` and `disk 4096` blocked (`run_1797350700014_3080`, `run_1797351000009_3480`). `T33`: `schd_broken` logged `warningCount: 1, errorCount: 0` while valid rules ran |
 | 2026-12-15 21:16 | `T24`, `T25`, `T26`, `T27`, `T28` | Pass (all 5) | Phase 5 + `T28` on 1.0.21 (`dryRun: false`). `T24`: 20:35 IST `run_1797347100007_6089` paused `test-m10`; 20:40 IST `run_1797347400009_8183` skipped `scale M20` while paused. `T25`: 21:00 IST `run_1797348600011_8903` resumed to `IDLE`. `T26`: 21:10 IST `run_1797349200010_8582` caught Atlas 60-min pause cooldown 400 cleanly. `T27`+`T28`: 21:15 IST `run_1797349500015_6100` applied `patch backupEnabled true` (`backupEnabled: true`) and removed expired `schd_t28_expired` while keeping `owner=qa` and `schd_t28_rec` |
