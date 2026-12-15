@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 11 |
-| Partial Pass | 8 |
+| Passed | 12 |
+| Partial Pass | 7 |
 | Failed | 0 |
 | In progress | 0 |
 | Untested | 24 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **11 / 43 passed (26%); 8 partial, 24 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **12 / 43 passed (28%); 7 partial, 24 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -52,7 +52,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Pass | 2026-12-15 | `schd_t13_*` (5 rules, removed) | 13:15 IST 35-day preview matched a computed expectation: `DAILY 23.00` 35 (Dec 15 to Jan 18), `MON-FRI 08.00` 25 (Dec 16 to Jan 19), `SAT+SUN 10.00` 10, `DOM 1+15 12.00` 2 (Jan 1, Jan 15), `ONCE 2026-12-20 10.00 UTC` 1 at 15:30 IST. No warnings |
 | `T14` | P2 | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `schd_preset` | Partial Pass | 2026-12-15 | `schd_t14_*`, `schd_preset` | Preview lists both colliding rules in each bucket, so it does not show the winner. 23:00 Dec 15: `t14_rec` (M10) and `t14_once` (M20). 08:00 Dec 16: `peak_up` (preset) and `t14_inline` (M30). Runtime winner checked at the 23:00 Dec 15 and Mon 08:00 Dec 16 dry-run cycles. Observation: preview shows dropped rules as if they will run |
 | `T15` | P2 | 3 — Grammar | Named profile presets (`schd_preset` referencing `SCHEDULER_PRESETS`) | Pass | 2026-12-15 | `schd_preset` = `weekday_scale` | Preview expands `off_hours_down` (19.00, scale -2) and `peak_up` (08.00, scale +2) with `source: preset:weekday_scale`. `weekday_dev` not tested |
-| `T16` | P2 | 3 — Grammar | `schd_snooze_until` temporarily pauses scheduled mutations on a cluster | Partial Pass | 2026-12-15 | `schd_snooze_until` = `2026-12-15 15.00`, `schd_t16_snoozed` (ONCE 14.00) | Preview warns `Cluster snoozed until 2026-12-15T09:30:00Z` (15:00 IST) on the 14:00 rule but still lists it. Runtime skip pending the natural 14:00 dry-run |
+| `T16` | P2 | 3 — Grammar | `schd_snooze_until` temporarily pauses scheduled mutations on a cluster | Pass | 2026-12-15 | `schd_snooze_until` = `2026-12-15 15.00`, `schd_t16_snoozed` (ONCE 14.00) | Preview warns `Cluster snoozed until 2026-12-15T09:30:00Z` (15:00 IST). 14:00 IST run `run_1797323400027_5466` (dry-run) recorded `t16_snoozed` as `skipped`, `errorMessage: Cluster snoozed until 2026-12-15T09:30:00.000Z`, no action |
 | `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Partial Pass | 2026-12-15 | `schd_t17_blackout` (ONCE 16.05) | Config deployment `201` with `blackoutWindows` `10:30Z`–`11:00Z` (16:00–16:30 IST), reason `T17 blackout test`. Preview warns `Falls inside blackout window` on the 16:05 rule. Runtime skip pending the natural 16:05 dry-run. Remove the window after that run |
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Untested | — | — | — |
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 14:01 | `T16` | Pass | 14:00 IST dry-run `run_1797323400027_5466`: `t16_snoozed` skipped with `Cluster snoozed until 2026-12-15T09:30:00.000Z`; `test-m10` stayed `M10`, `IDLE`. Snooze tag still set until 15:00 IST |
 | 2026-12-15 13:20 | `T13`, `T14`, `T15`, `T16`, `T17` | Pass / Partial Pass / Pass / Partial Pass / Partial Pass | Phase 3 preview-only on 1.0.21 (`dryRun: true`, `*/5`). `T13`: 35-day preview matched the expected dates for all five schedule types, with no warnings. `T15`: `weekday_scale` expanded with `source: preset:weekday_scale`. `T14`: preview lists both colliding rules per bucket; runtime winner pending at 23:00 Dec 15 and Mon 08:00 Dec 16. `T16`: 14:00 `t16_snoozed` previews the snooze warning; runtime skip pending the 14:00 dry-run. `T17`: `blackoutWindows` `10:30Z`–`11:00Z` added (deployment `201`), preview warns on the 16:05 rule; runtime skip pending the 16:05 dry-run, then remove the window |
 | 2026-12-15 13:30 | `T08`, `T09`, `T10`, `T11`, `T12`, `T34`, `T36` | Pass / Pass / Partial / Partial / Pass / Partial / Pass | Phase 2 dry-run on 1.0.21, all on the 5-minute cycle. `T09`: 13:10 run `run_1797320400015_8293` recorded `dry_run` M10 → M20, cluster untouched, Slack summary sent. `T10` step 1: kill-switch gave 0 events. `T12`: timezone conversions verified in UTC and local output. `T11`: filters verified; index and TTL check deferred. `T08`: logs and `api_requests` clean. Also confirmed `T07` scope concern: the 13:10 run logged `evaluateAndApplyCluster` for two `Cluster0` clusters outside `power-tools-e2e-test` (DemoEnv, Prithvi Demo), so discovery reads clusters in projects with no grant. Dry-run only, so no writes. Left open per instruction |
 | 2026-12-15 12:16 | `T02`, `T07` | Pass / Partial Pass | `test-m10` reached `IDLE` at 12:16 IST. `T07` preview (`days: 7`, no tags yet): `clustersScanned` 3, 0 events, 0 warnings, no 403. See the `T07` row for the open question about cluster scope |
