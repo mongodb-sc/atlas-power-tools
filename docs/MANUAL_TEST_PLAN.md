@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 16 |
-| Partial Pass | 5 |
+| Passed | 18 |
+| Partial Pass | 4 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 22 |
+| Untested | 21 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **16 / 43 passed (37%); 5 partial, 22 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **18 / 43 passed (42%); 4 partial, 21 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -46,7 +46,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `power-tools-state`, no 403) | Pass | 2026-12-15 | — | Set `includedProjectIds: ["6b20d26186bd19f0d1c0dee9"]` (`power-tools-e2e-test`) in `SCHEDULER_CONFIG`. 15:45 IST preview and 15:50 IST live run both confirmed `clustersScanned: 1` (`test-m10` only; `power-tools-state`, `DemoEnv`, and `Prithvi Demo` excluded, 0 errors, no 403) |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Pass | 2026-12-15 | — | 13:25 IST scan of 15 function-log entries: no private key, client secret, token, or webhook token. Slack URL logged as `hooks.slack.com/services/[REDACTED]`. `api_requests` rows have no private key, access token, or Authorization field |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Pass | 2026-12-15 | `schd_test_scale` | Tag `scale M20@ONCE 2026-12-15 13.11`. Preview shows `test-m10` M10 → M20 (confirms `T07` inclusion). 13:10 run `run_1797320400015_8293`: `dry_run` audit row with diff, `dryRunCount` 1, `applied` 0. Cluster `IDLE` M10. No scale event after the tag change in the activity feed. Slack `run_summary` sent |
-| `T10` | P1 | 2 — Dry Run | Per-cluster `schd_dry_run` (`true`/`false`) & `schd_enabled = false` kill-switch | Partial Pass | 2026-12-15 | `schd_enabled` | Step 1 pass: `schd_enabled=false` gives 0 events for `test-m10` in the preview. Step 2 (`schd_dry_run` while global `dryRun` is false) needs live mode, so it moves to Phase 4. Test tag removed afterward |
+| `T10` | P1 | 2 — Dry Run | Per-cluster `schd_dry_run` (`true`/`false`) & `schd_enabled = false` kill-switch | Pass | 2026-12-15 | `schd_enabled`, `schd_dry_run` | Step 1: `schd_enabled=false` gave 0 events for `test-m10` in preview. Step 2 (global `dryRun: false`): 19:45 IST run `run_1797344100016_9672` recorded `t10_dry` (`Scale cluster to M20`) as `dry_run` (`actionsApplied: 0`, `dryRunCount: 1`, `errorCount: 0`); `test-m10` stayed `IDLE M10`. Tags cleaned afterward |
 | `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 retention/locks | Partial Pass | 2026-12-15 | — | Filters verified: `projectId` + `clusterName` + `status: dry_run` returned the 13:10 execution; `status: applied` returned 0. TTL and unique index check on `atlas_power_tools` (`runs`, `executions`, `locks`, `api_requests`) still needs a read-only DB user (deferred) |
 | `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Pass | 2026-12-15 | `schd_tz` | ONCE 13.20 with `America_New_York` → 18:20Z = 23:50 IST; with `outputTimezone` NY → 13:20 `-05:00`. `UTC+05.30` and `Asia_Kolkata` → 07:50Z = 13:20 `+05:30`. DST transitions covered by unit tests only |
 | `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Pass | 2026-12-15 | `schd_t13_*` (5 rules, removed) | 13:15 IST 35-day preview matched a computed expectation: `DAILY 23.00` 35 (Dec 15 to Jan 18), `MON-FRI 08.00` 25 (Dec 16 to Jan 19), `SAT+SUN 10.00` 10, `DOM 1+15 12.00` 2 (Jan 1, Jan 15), `ONCE 2026-12-20 10.00 UTC` 1 at 15:30 IST. No warnings |
@@ -56,7 +56,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Pass | 2026-12-15 | `schd_t17_blackout` (ONCE 15.30, removed) | `blackoutWindows` `09:55Z`–`10:10Z` (15:25–15:40 IST), reason `T17 blackout test`. 15:30 IST dry-run `run_1797328800050_4979` recorded `t17_blackout` as `skipped` (`Active blackout window: T17 blackout test`, `errorCount: 0`). Blackout window cleared afterward (`[]`, deployment `201`) |
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Pass | 2026-12-15 | `schd_t18_scale` (ONCE 15.50) | `dryRun: false` deployed. 15:50 IST run `run_1797330000038_4491` applied `t18_scale` (`Scale cluster to M20`, `actionsApplied: 1`, `errorCount: 0`); `test-m10` entered `UPDATING M20` and reached `IDLE M20`. 15:55 IST run `run_1797330300007_6121` applied 0 actions (idempotency lock held) |
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Pass | 2026-12-15 | `schd_t19_down` (ONCE 19.15) | 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`Scale cluster to M10`, `actionsApplied: 1`, `errorCount: 0`); `test-m10` entered `UPDATING M10` |
-| `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`schd_min_tier`, `schd_max_tier`) & no-op detection (already at tier) | Untested | — | — | — |
+| `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`schd_min_tier`, `schd_max_tier`) & no-op detection (already at tier) | Pass | 2026-12-15 | `schd_min_tier=M10`, `schd_max_tier=M20`, `schd_t20_*` | Live mode (`dryRun: false`): 19:30 IST `run_1797343200029_3743` blocked `scale M30` (exceeds max `M20`); 19:35 IST `run_1797343500010_5152` blocked `scale M5` (below min `M10`); 19:40 IST `run_1797343800014_7134` skipped `scale M10` as no-op (`cluster already in desired state`). `test-m10` stayed `IDLE M10` throughout |
 | `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Untested | — | — | — |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Untested | — | — | — |
 | `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 19:46 | `T20`, `T10` | Pass / Pass | `T20` (live mode): 19:30 IST `run_1797343200029_3743` blocked `M30` (> max `M20`), 19:35 IST `run_1797343500010_5152` blocked `M5` (< min `M10`), 19:40 IST `run_1797343800014_7134` skipped `M10` (no-op). `T10` step 2 (global `dryRun: false` + `schd_dry_run=true`): 19:45 IST `run_1797344100016_9672` recorded `t10_dry` as `dry_run` (`actionsApplied: 0`). `test-m10` stayed `IDLE M10`; tags cleaned |
 | 2026-12-15 19:16 | `T07`, `T18`, `T19` | Pass / Pass / Pass | `T07`: scoped `includedProjectIds` to `power-tools-e2e-test` (`clustersScanned: 1`). `T18` (`dryRun: false`): 15:50 IST run `run_1797330000038_4491` scaled `test-m10` `M10` → `M20` (`IDLE M20`); 15:55 IST run `run_1797330300007_6121` applied 0 (lock). `T19`: 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`M20` → `M10`, `UPDATING M10`) |
 | 2026-12-15 15:37 | `T17`, `T14` | Pass / Partial Pass | Rescheduled to immediate next 5-minute cycles. `T17`: 15:30 IST dry-run `run_1797328800050_4979` skipped `t17_blackout` (`Active blackout window: T17 blackout test`, 0 errors); blackout window cleared (`[]`). `T14`: 15:35 IST dry-run `run_1797329100031_949` kept only `t14_once` (`Scale cluster to M20`) and dropped `t14_rec` (`DAILY 15.35`). Cleaned up Phase 3 tags on `test-m10` (`IDLE`, `M10`, only `schd_tz=Asia_Kolkata` remains) |
 | 2026-12-15 14:01 | `T16` | Pass | 14:00 IST dry-run `run_1797323400027_5466`: `t16_snoozed` skipped with `Cluster snoozed until 2026-12-15T09:30:00.000Z`; `test-m10` stayed `M10`, `IDLE`. Snooze tag still set until 15:00 IST |
