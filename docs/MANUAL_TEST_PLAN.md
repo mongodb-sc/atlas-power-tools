@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 32 |
+| Passed | 34 |
 | Partial Pass | 4 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 7 |
+| Untested | 5 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **32 / 43 passed (74%); 4 partial, 7 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **34 / 43 passed (79%); 4 partial, 5 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -74,8 +74,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Pass | 2026-12-15 | — | Temporarily set `dailyDigestHour: 22`. 22:00 IST run (`16:30Z`) sent `daily_digest` to Slack (`200 OK`, logged in `api_requests`); 22:05 IST run (`16:35Z`) did not resend (day lock held). Restored `dailyDigestHour: 9` |
 | `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Pass | 2026-12-15 | — | 13:10 log entry for `runScheduler` shows `fn`-tagged messages for `evaluateAndApplyCluster` (start and done per cluster) and `sendNotifications` (start and done, `sent: true`). Redacted |
 | `T43` | P1 | 8 — Alerts | Client-secret expiry reminder: one Slack message per local day while `clientSecretExpiresAt` is within 30 days | Pass | 2026-12-15 | — | Temporarily set `clientSecretExpiresAt: 2026-12-25T06:23:06Z` (10 days out). 21:55 IST run (`16:25Z`) sent `client_secret_expiry` to Slack (`200 OK`, logged in `api_requests`); 22:00 IST run (`16:30Z`) did not resend (day lock held). Restored `2027-12-15T06:23:06Z` |
-| `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Untested | — | — | — |
-| `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Untested | — | — | — |
+| `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Pass | 2026-12-15 | — | `npm run upgrade -- --dry-run` exited 0: `Target version: v1.0.21 (installed: 1.0.21)`, `Deployed code: MATCHES local build`, `Touches Secrets: NO (preserved)`, `Touches M0 State: NO (preserved)`, `Trigger schedule: kept as-is` |
+| `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Pass | 2026-12-15 | — | `npm run upgrade` exited 0: updated all 5 functions atomically in draft `6b216d348cd704da2fcc92cd`; preserved `SCHEDULER_CONFIG`, `WEBHOOK_URL`, runtime secrets, M0 state cluster, and `*/5` trigger |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Untested | — | — | — |
 | `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `power-tools-e2e-test` | Untested | — | — | — |
 | `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 22:09 | `T37`, `T38` | Pass / Pass | `T37`: `npm run upgrade -- --dry-run` verified `v1.0.21`, `Touches Secrets: NO`, `Touches M0 State: NO`, `Trigger schedule: kept as-is`. `T38`: `npm run upgrade` deployed draft `6b216d348cd704da2fcc92cd` atomically across all 5 functions, preserving config, secrets, M0 state, and `*/5` trigger |
 | 2026-12-15 22:06 | `T43`, `T35` | Pass / Pass | `T43`: `clientSecretExpiresAt` set 10 days out; 21:55 IST sent `client_secret_expiry` to Slack (`200 OK`); 22:00 IST suppressed by day lock. `T35`: `dailyDigestHour: 22`; 22:00 IST sent `daily_digest` to Slack (`200 OK`); 22:05 IST suppressed by day lock. Config restored (`dailyDigestHour: 9`, `clientSecretExpiresAt: 2027-12-15T06:23:06Z`) |
 | 2026-12-15 21:52 | `T32`, `T42` | Pass / Pass | `T32`: `environment=production` blocked `pause` only under `block_pause`, and both `pause` and `scale` under `block_all`; restored `block_pause`. `T42`: 21:45 IST `run_1797351300041_4790` caught up `t42_catchup` (`isCatchUp: true`, `scheduledBucketKey: 2026-12-15T15:55`, `applied`, `UPDATING M20`); 21:50 IST `run_1797351600012_8345` applied 0 (lock). Restored `dryRun: true` and cleaned tags |
 | 2026-12-15 21:41 | `T29`, `T30`, `T31`, `T33` | Pass (all 4) | `T29`: `schd_t29_expired` survived 5 runs with `autoCleanupOneTimeTags: false` (restored `true`). `T30`: `terminationProtectionEnabled false`, `paused true`, and `backupEnabled false` blocked (`run_1797349800038_5638`, `run_1797350100012_8095`, `run_1797350400125_3976`). `T31`: `scale M200` and `disk 4096` blocked (`run_1797350700014_3080`, `run_1797351000009_3480`). `T33`: `schd_broken` logged `warningCount: 1, errorCount: 0` while valid rules ran |
