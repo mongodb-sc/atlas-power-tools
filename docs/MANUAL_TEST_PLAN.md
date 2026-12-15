@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 41 |
+| Passed | 43 |
 | Partial Pass | 0 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 2 |
+| Untested | 0 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **41 / 43 passed (95%); 0 partial, 2 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **43 / 43 passed (100%); 0 partial, 0 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -77,8 +77,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Pass | 2026-12-15 | — | `npm run upgrade -- --dry-run` exited 0: `Target version: v1.0.21 (installed: 1.0.21)`, `Deployed code: MATCHES local build`, `Touches Secrets: NO (preserved)`, `Touches M0 State: NO (preserved)`, `Trigger schedule: kept as-is` |
 | `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Pass | 2026-12-15 | — | `npm run upgrade` exited 0: updated all 5 functions atomically in draft `6b216d348cd704da2fcc92cd`; preserved `SCHEDULER_CONFIG`, `WEBHOOK_URL`, runtime secrets, M0 state cluster, and `*/5` trigger |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Pass | 2026-12-15 | — | Verified atomic deployment history via Admin API (`deployments`: `6b2176fe743c196060bb2a6b`, `6b2175c0743c196060bb1ee7`, etc., all `successful`) and repeatable non-destructive `npm run upgrade` without touching secrets or M0 state |
-| `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `power-tools-e2e-test` | Untested | — | — | — |
-| `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Untested | — | — | — |
+| `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `power-tools-e2e-test` | Pass | 2026-12-15 | — | Terminated dedicated Search deployment and `test-m10` (`remaining clusters: []`); deleted project `power-tools-e2e-test` (`6b20d26186bd19f0d1c0dee9`) at 23:41 IST |
+| `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Pass | 2026-12-15 | — | Revoked Org Owner key `ajay-atlas-power-tools-setup`; temporary DB user `pt_ro_check` and IP entries already removed; deleted `~/.atlas-scheduler-test.env`, `~/.atlas-scheduler-state-uri`, and `/tmp` helper scripts. `atlas-power-tools` / `power-tools-state` left intact in `dryRun: true` |
 | `T42` | P1 | 4 — Scaling | Bounded catch-up (`catchUpWindowMinutes`): partial failure retries only failed actions next cycle; succeeded actions locked and never retried | Pass | 2026-12-15 | `schd_t42_catchup` (`ONCE 2026-12-15 21.25`) | Armed 20 min in the past (inside `catchUpWindowMinutes: 60`). 21:45 IST `run_1797351300041_4790` caught up (`isCatchUp: true`, `scheduledBucketKey: 2026-12-15T15:55`, `applied`, `UPDATING M20`). 21:50 IST `run_1797351600012_8345` applied 0 (lock prevented retry). Restored `dryRun: true` and cleaned tags |
 
 **Version** is the scheduler release that produced the result. **Tested tags** are the exact key and value used on `test-m10`.
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 23:42 | `T40`, `T41` | Pass / Pass | Phase 10 teardown complete (43/43 Pass). `T40`: terminated Search deployment and `test-m10`; deleted `power-tools-e2e-test` (`6b20d26186bd19f0d1c0dee9`). `T41`: revoked Org Owner key `ajay-atlas-power-tools-setup`; deleted `~/.atlas-scheduler-test.env`, `~/.atlas-scheduler-state-uri`, and `/tmp` helper scripts. `atlas-power-tools` / `power-tools-state` left intact in `dryRun: true` |
 | 2026-12-15 23:26 | `T05`, `T11`, `T14`, `T22`, `T23`, `T34`, `T39` | Pass (all 7) | Cleared all remaining partial and optional cases. `T14`: 22:35 IST `run_1797354300028_2235` confirmed inline overrides `schd_preset`. `T34`: full `webhookMode` matrix verified (`off`, `errors_only`, `all`, `actions_and_errors`). `T11`: `mongosh` verified all 4 `atlas_power_tools` collections; temp DB user & IP removed. `T39`: deployment history verified. `T23`: 23:20 IST `run_1797357000026_8706` scaled Search `S20_HIGHCPU_NVME → S30_HIGHCPU_NVME`. `T22`: 23:25 IST `run_1797357300003_2806` scaled analytics `M10 → M20` (electable stayed `M10`). `dryRun: true` restored. Ready for Phase 10 teardown (`T40`, `T41`) |
 | 2026-12-15 22:09 | `T37`, `T38` | Pass / Pass | `T37`: `npm run upgrade -- --dry-run` verified `v1.0.21`, `Touches Secrets: NO`, `Touches M0 State: NO`, `Trigger schedule: kept as-is`. `T38`: `npm run upgrade` deployed draft `6b216d348cd704da2fcc92cd` atomically across all 5 functions, preserving config, secrets, M0 state, and `*/5` trigger |
 | 2026-12-15 22:06 | `T43`, `T35` | Pass / Pass | `T43`: `clientSecretExpiresAt` set 10 days out; 21:55 IST sent `client_secret_expiry` to Slack (`200 OK`); 22:00 IST suppressed by day lock. `T35`: `dailyDigestHour: 22`; 22:00 IST sent `daily_digest` to Slack (`200 OK`); 22:05 IST suppressed by day lock. Config restored (`dailyDigestHour: 9`, `clientSecretExpiresAt: 2027-12-15T06:23:06Z`) |
