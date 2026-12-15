@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 18 |
+| Passed | 19 |
 | Partial Pass | 4 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 21 |
+| Untested | 20 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **18 / 43 passed (42%); 4 partial, 21 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **19 / 43 passed (44%); 4 partial, 20 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -57,7 +57,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Pass | 2026-12-15 | `schd_t18_scale` (ONCE 15.50) | `dryRun: false` deployed. 15:50 IST run `run_1797330000038_4491` applied `t18_scale` (`Scale cluster to M20`, `actionsApplied: 1`, `errorCount: 0`); `test-m10` entered `UPDATING M20` and reached `IDLE M20`. 15:55 IST run `run_1797330300007_6121` applied 0 actions (idempotency lock held) |
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Pass | 2026-12-15 | `schd_t19_down` (ONCE 19.15) | 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`Scale cluster to M10`, `actionsApplied: 1`, `errorCount: 0`); `test-m10` entered `UPDATING M10` |
 | `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`schd_min_tier`, `schd_max_tier`) & no-op detection (already at tier) | Pass | 2026-12-15 | `schd_min_tier=M10`, `schd_max_tier=M20`, `schd_t20_*` | Live mode (`dryRun: false`): 19:30 IST `run_1797343200029_3743` blocked `scale M30` (exceeds max `M20`); 19:35 IST `run_1797343500010_5152` blocked `scale M5` (below min `M10`); 19:40 IST `run_1797343800014_7134` skipped `scale M10` as no-op (`cluster already in desired state`). `test-m10` stayed `IDLE M10` throughout |
-| `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Untested | — | — | — |
+| `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Pass | 2026-12-15 | `schd_t21_*` (removed) | Live mode: 20:20 IST `run_1797346200007_8411` applied `scale M10;autoscale M10-M30`; 20:25 IST `run_1797346500011_375` applied `scale M10;autoscale off` (`autoScaling.compute: {enabled: false, scaleDownEnabled: false}`). Preview verified `disk 20`, `nodes 5`, and `region AP_SOUTH_1` with 0 warnings |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Untested | — | — | — |
 | `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Untested | — | — | — |
 | `T24` | P1 | 5 — Lifecycle | Live `pause` (`pause@ONCE ...`) & paused-cluster guardrail (scale/patch while paused skipped) | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 20:26 | `T21` | Pass | Live mode: 20:20 IST `run_1797346200007_8411` applied `scale M10;autoscale M10-M30`; 20:25 IST `run_1797346500011_375` applied `scale M10;autoscale off` (`autoScaling.compute: {enabled: false, scaleDownEnabled: false}`). Preview verified `disk 20`, `nodes 5`, and `region AP_SOUTH_1` (0 warnings). Tags cleaned |
 | 2026-12-15 19:46 | `T20`, `T10` | Pass / Pass | `T20` (live mode): 19:30 IST `run_1797343200029_3743` blocked `M30` (> max `M20`), 19:35 IST `run_1797343500010_5152` blocked `M5` (< min `M10`), 19:40 IST `run_1797343800014_7134` skipped `M10` (no-op). `T10` step 2 (global `dryRun: false` + `schd_dry_run=true`): 19:45 IST `run_1797344100016_9672` recorded `t10_dry` as `dry_run` (`actionsApplied: 0`). `test-m10` stayed `IDLE M10`; tags cleaned |
 | 2026-12-15 19:16 | `T07`, `T18`, `T19` | Pass / Pass / Pass | `T07`: scoped `includedProjectIds` to `power-tools-e2e-test` (`clustersScanned: 1`). `T18` (`dryRun: false`): 15:50 IST run `run_1797330000038_4491` scaled `test-m10` `M10` → `M20` (`IDLE M20`); 15:55 IST run `run_1797330300007_6121` applied 0 (lock). `T19`: 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`M20` → `M10`, `UPDATING M10`) |
 | 2026-12-15 15:37 | `T17`, `T14` | Pass / Partial Pass | Rescheduled to immediate next 5-minute cycles. `T17`: 15:30 IST dry-run `run_1797328800050_4979` skipped `t17_blackout` (`Active blackout window: T17 blackout test`, 0 errors); blackout window cleared (`[]`). `T14`: 15:35 IST dry-run `run_1797329100031_949` kept only `t14_once` (`Scale cluster to M20`) and dropped `t14_rec` (`DAILY 15.35`). Cleaned up Phase 3 tags on `test-m10` (`IDLE`, `M10`, only `schd_tz=Asia_Kolkata` remains) |
