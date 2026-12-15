@@ -446,7 +446,7 @@ describe('ensureRuntimeServiceAccount', () => {
 
 describe('selectProjectsForGrant', () => {
   const projects = [
-    { id: 'p_state', name: 'atlas-scheduler' },
+    { id: 'p_state', name: 'atlas-power-tools' },
     { id: 'p_dev', name: 'dev-app' },
     { id: 'p_prod', name: 'prod-app' },
     { id: 'p_qa', name: 'qa-app' }

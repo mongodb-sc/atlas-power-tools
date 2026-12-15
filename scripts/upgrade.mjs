@@ -96,7 +96,7 @@ async function main() {
   const dryRun = process.argv.includes('--dry-run');
   const rl = createPrompter({ input, output });
   try {
-    console.log(`\nAtlas Scheduler — In-Place Upgrader (target v${pkg.version})${dryRun ? ' [DRY RUN]' : ''}\n`);
+    console.log(`\nAtlas Power Tools — In-Place Upgrader (target v${pkg.version})${dryRun ? ' [DRY RUN]' : ''}\n`);
 
     const projectId = process.env.SCHEDULER_PROJECT_ID || (await rl.ask('Scheduler State Project ID: ')).trim();
     const pubKey = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.askSecret('Admin Programmatic API Public Key: ')).trim();
@@ -354,7 +354,7 @@ async function main() {
       throw new Error(`Post-deploy verification failed:\n  - ${gaps.join('\n  - ')}`);
     }
 
-    console.log(`\nUpgraded Atlas Scheduler to v${pkg.version}. Secrets and the state cluster were not modified.`);
+    console.log(`\nUpgraded Atlas Power Tools to v${pkg.version}. Secrets and the state cluster were not modified.`);
   } finally {
     rl.close();
   }

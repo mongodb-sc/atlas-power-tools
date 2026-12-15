@@ -36,7 +36,7 @@ const DEFAULT_CONFIG = {
   clientSecretExpiresAt: null,
   clientSecretReminderDays: 30,
   maxRuntimeSeconds: 240,
-  stateDbName: 'atlas_scheduler',
+  stateDbName: 'atlas_power_tools',
   stateServiceName: 'mongodb-atlas'
 };
 

@@ -80,7 +80,7 @@ describe('notifier', () => {
     });
     assert.equal(loud.sent, true);
     const parsed = JSON.parse(calls[0].body);
-    assert.equal(parsed.event, 'atlas_scheduler_run');
+    assert.equal(parsed.event, 'atlas_power_tools_run');
     assert.deepEqual(parsed.highlights, []);
     assert.deepEqual(buildHighlights(null), []);
   });

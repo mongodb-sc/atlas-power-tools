@@ -116,7 +116,7 @@ async function sendWebhookNotification(opts) {
   if (mode === 'actions_and_errors' && !hasActions && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
 
   const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
-  const title = 'Atlas Scheduler Run' + (summary.dryRun ? ' (DRY RUN)' : '');
+  const title = 'Atlas Power Tools Run' + (summary.dryRun ? ' (DRY RUN)' : '');
   const summaryText =
     title + ' | Bucket: ' + summary.bucketKey +
     ' | Scanned: ' + summary.clustersScanned +
@@ -133,7 +133,7 @@ async function sendWebhookNotification(opts) {
     summaryText: summaryText,
     detailLines: detailLines,
     fullText: fullText,
-    genericPayload: { event: 'atlas_scheduler_run', summary: summary, highlights: highlights }
+    genericPayload: { event: 'atlas_power_tools_run', summary: summary, highlights: highlights }
   });
 
   const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
@@ -159,7 +159,7 @@ function buildClientSecretExpiryReminder(opts) {
   else whenText = 'expires in ' + days + ' days';
   const when = (opts && opts.expiresLocal) || exp.toISOString();
   const text =
-    'Atlas Scheduler runtime client secret ' + whenText + ' (' + when + '). ' +
+    'Atlas Power Tools runtime client secret ' + whenText + ' (' + when + '). ' +
     'Re-run npm run install:atlas before then so scheduled scaling keeps working. ' +
     'The installer reuses the service account and stores a new secret.';
   return { daysRemaining: days, text: text };
@@ -176,14 +176,14 @@ async function sendClientSecretExpiryReminder(opts) {
   if (!built) return { sent: false };
 
   const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
-  const title = 'Atlas Scheduler client secret expiry';
+  const title = 'Atlas Power Tools client secret expiry';
   const body = buildChannelPayload(channel, {
     title: title,
     summaryText: built.text,
     detailLines: [],
     fullText: title + '\n' + built.text,
     genericPayload: {
-      event: 'atlas_scheduler_client_secret_expiry',
+      event: 'atlas_power_tools_client_secret_expiry',
       daysRemaining: built.daysRemaining,
       expiresAt: opts.expiresAt
     }
@@ -207,7 +207,7 @@ async function sendDailyDigestNotification(opts) {
   const tz = opts.timezone || 'UTC';
   const dateKey = opts.dateKey || '';
   const events = Array.isArray(opts.events) ? opts.events : [];
-  const title = 'Atlas Scheduler Daily Digest (' + dateKey + ', next 24h)';
+  const title = 'Atlas Power Tools Daily Digest (' + dateKey + ', next 24h)';
   const summaryText =
     title + ' | Timezone: ' + tz + ' | Scheduled events: ' + events.length;
 
@@ -229,7 +229,7 @@ async function sendDailyDigestNotification(opts) {
     detailLines: detailLines,
     fullText: fullText,
     genericPayload: {
-      event: 'atlas_scheduler_daily_digest',
+      event: 'atlas_power_tools_daily_digest',
       dateKey: dateKey,
       timezone: tz,
       eventCount: events.length,

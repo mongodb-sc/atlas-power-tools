@@ -8,9 +8,9 @@
  * The scripts in scripts/ supply the real HTTP functions.
  */
 
-const TRIGGER_NAME = 'atlasTagSchedulerTrigger';
+const TRIGGER_NAME = 'atlasPowerToolsTrigger';
 const TRIGGER_SCHEDULE = '*/15 * * * *';
-const RUNTIME_SA_NAME = 'atlas-scheduler-runtime';
+const RUNTIME_SA_NAME = 'atlas-power-tools-runtime';
 const RUNTIME_SA_SECRET_HOURS = 8760;
 const RUNTIME_FUNCTIONS = [
   'runScheduler',
@@ -225,7 +225,7 @@ async function ensureRuntimeServiceAccount(api, orgId) {
     // has returned a ~7-day secret while this endpoint honors the requested 8760 hours.
     const sa = await api.post(`/orgs/${orgId}/serviceAccounts`, {
       name: RUNTIME_SA_NAME,
-      description: 'Least-privilege runtime Service Account for Atlas Scheduler, created by the installer',
+      description: 'Least-privilege runtime Service Account for Atlas Power Tools, created by the installer',
       roles: ['ORG_READ_ONLY'],
       withoutInitialSecret: true
     });

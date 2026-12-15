@@ -1,6 +1,10 @@
 # Changelog
 
-All notable changes to **Atlas Scheduler** are documented in this file.
+All notable changes to **Atlas Power Tools** are documented in this file.
+
+## [1.0.21]
+### Changed
+- Rebranded product from **Atlas Scheduler** to **Atlas Power Tools** (`atlas-power-tools` package, default state project `atlas-power-tools`, state database `atlas_power_tools`, runtime Service Account `atlas-power-tools-runtime`, trigger `atlasPowerToolsTrigger`, notification titles/events, and documentation).
 
 ## [1.0.20]
 ### Changed

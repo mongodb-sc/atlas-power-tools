@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Grant the existing Atlas Scheduler runtime Service Account (`atlas-scheduler-runtime`)
+ * Grant the existing Atlas Power Tools runtime Service Account (`atlas-power-tools-runtime`)
  * `Project Cluster Manager` on all (or selected) projects in the Atlas organization
  * without re-running the full installer or rotating credentials.
  */
@@ -17,7 +17,7 @@ const P = require('../src/provisioning');
 
 const ATLAS_API_BASE = 'https://cloud.mongodb.com/api/atlas/v2';
 const ATLAS_ACCEPT = 'application/vnd.atlas.2025-03-12+json';
-const STATE_PROJECT_DEFAULT = 'atlas-scheduler';
+const STATE_PROJECT_DEFAULT = 'atlas-power-tools';
 
 function md5(str) {
   return crypto.createHash('md5').update(str).digest('hex');
@@ -73,7 +73,7 @@ async function atlasV2DigestFetch(url, { method = 'GET', publicKey, privateKey, 
 async function main() {
   const rl = createPrompter({ input, output });
   try {
-    console.log('\n=== Atlas Scheduler — Grant Runtime Service Account to Projects ===\n');
+    console.log('\n=== Atlas Power Tools — Grant Runtime Service Account to Projects ===\n');
 
     const orgId = process.env.ATLAS_ORG_ID || (await rl.ask('Atlas Organization ID: ')).trim();
     const publicKey = process.env.ATLAS_PUBLIC_KEY || (await rl.askSecret('Org Owner API Public Key (used locally only): ')).trim();
@@ -100,7 +100,7 @@ async function main() {
 
     const excludeInput = process.env.SCHEDULER_EXCLUDE_PROJECTS !== undefined
       ? process.env.SCHEDULER_EXCLUDE_PROJECTS
-      : (await rl.ask('Projects to exclude (comma-separated names or IDs, blank for none; "atlas-scheduler" is always excluded): ')).trim();
+      : (await rl.ask('Projects to exclude (comma-separated names or IDs, blank for none; "atlas-power-tools" is always excluded): ')).trim();
 
     const { toGrant, excluded } = P.selectProjectsForGrant(allProjects, {
       stateProjectId: stateProject ? stateProject.id : null,

@@ -1,12 +1,12 @@
-# Atlas Scheduler — Full Manual Live Test Plan (100% Feature Coverage)
+# Atlas Power Tools — Full Manual Live Test Plan (100% Feature Coverage)
 
-This is the living end-to-end manual test plan for validating **every feature** of Atlas Scheduler against a real MongoDB Atlas organization, starting from a clean slate.
+This is the living end-to-end manual test plan for validating **every feature** of Atlas Power Tools against a real MongoDB Atlas organization, starting from a clean slate.
 
 **Status legend:** `Not started` · `In progress` · `Pass` · `Partial Pass` · `Fail` · `Blocked` · `N/A` · `Untested`
 
 **Re-run rule:** when a fix or enhancement changes behavior a test depends on, every affected test is set to `Untested` until it is re-run. Its last result stays in the Results Log.
 
-**Test environment (current retest run, v1.0.20):** Cloud `AWS`, Region `ap-south-1` (`aws-ap-south-1` / `AP_SOUTH_1`), Timezone `Asia_Kolkata`, Tag prefix `schd_`, Trigger cadence `*/5 * * * *` (`windowMinutes: 5`), Notification channel `Slack` (prior 1.0.7–1.0.19 run used `sched_`, `*/15`, and Google Chat; its record is preserved in the Results Log).
+**Test environment (current retest run, v1.0.21):** Cloud `AWS`, Region `ap-south-1` (`aws-ap-south-1` / `AP_SOUTH_1`), Timezone `Asia_Kolkata`, Tag prefix `schd_`, Trigger cadence `*/5 * * * *` (`windowMinutes: 5`), Notification channel `Slack`, State project `atlas-power-tools`, State DB `atlas_power_tools`, Runtime SA `atlas-power-tools-runtime` (prior 1.0.7–1.0.19 run used `sched_`, `*/15`, Google Chat, and `atlas-scheduler`; its record is preserved in the Results Log).
 
 ---
 
@@ -125,7 +125,7 @@ In Atlas UI → `atlas-scheduler` project:
 - 5 functions exist: `runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`.
 - Values exist: `ATLAS_ORG_ID`, `SCHEDULER_CONFIG` (`dryRun: true`, `windowMinutes: 15`, `autoCleanupOneTimeTags: true`), `SCHEDULER_PRESETS`, `SCHEDULER_VERSION`.
 - Secrets exist: `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET` (and `WEBHOOK_URL` if configured).
-- Trigger `atlasTagSchedulerTrigger` is enabled on `*/15 * * * *`.
+- Trigger `atlasPowerToolsTrigger` is enabled on `*/5 * * * *`.
 - **Pass:** All resources present and match expected values.
 
 ### `T06` — Least-privilege RBAC

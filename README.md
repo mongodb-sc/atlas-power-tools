@@ -1,6 +1,6 @@
 > **Disclaimer: this repository is untested.** It has not been installed or run against a live MongoDB Atlas organization. Unit tests cover the scheduling logic and the installer's planning, but the live App Services and Atlas Admin API calls are unverified. Expect the first install to fail, and treat every result as unconfirmed until you check it in the Atlas UI.
 
-# Atlas Scheduler
+# Atlas Power Tools
 
 A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclusively on **MongoDB Atlas Triggers & Functions**. Automatically **pause/resume**, **scale up/down**, and **modify cluster parameters** on repeatable or one-time schedules across your Atlas organization — with an auto-provisioned **M0 audit cluster**, **7-day upcoming event previews**, and **safe in-place upgrades**.
 
@@ -12,7 +12,7 @@ A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclus
 - **Pause, Resume, Scale & Arbitrary `PATCH`:** Supports tier scaling (`M10` ↔ `M80`), disk/IOPS, electable/RO/analytics nodes, auto-scaling bounds, and safe dot-path cluster parameters.
 - **Repeatable & One-Time Schedules:** `DAILY`, day-of-week (`MON-FRI`, `SAT+SUN`), day-of-month (`DOM 1+15`), and `ONCE YYYY-MM-DD HH.MM` with a pure-JS DST-aware timezone engine.
 - **7-Day Upcoming Events Preview:** Run `previewUpcomingEvents()` directly from the Atlas UI Function Console to inspect upcoming events, diffs, and warnings.
-- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day retention enforced by each run).
+- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-power-tools` project to store `runs`, `executions`, and `locks` (with 90-day retention enforced by each run).
 - **Enterprise Security Guardrails:** Starts in `dryRun: true`, enforces `protectedTags` (e.g., `environment: production`), blocks destructive `patch` fields by default, and enforces `maxInstanceSize` / `maxDiskSizeGB` spend caps.
 - **Multi-Channel Notifications & Daily 9 AM Digest:** Supports Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks, plus a daily 9 AM (in `defaultTimezone`) summary of all events scheduled for the next 24 hours.
 
@@ -35,8 +35,8 @@ We enforce **2-Credential Separation** so high-privilege keys are never stored i
 ## Quick Start (Automated Installation)
 
 ```bash
-git clone https://github.com/mongodb-sc/atlas-scheduler.git
-cd atlas-scheduler
+git clone https://github.com/mongodb-sc/atlas-power-tools.git
+cd atlas-power-tools
 npm test
 npm run build
 npm run install:atlas
@@ -45,19 +45,19 @@ npm run install:atlas
 The installer will:
 
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
-2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
+2. Create (or reuse) the `atlas-power-tools` project + M0 `scheduler-state` cluster.
 3. Deploy the 5 modular Atlas Functions (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Missed or failed actions are automatically retried within `catchUpWindowMinutes` (default `60` minutes; already-succeeded actions are locked per cluster and never retried). Expired `schd_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`) once past the catch-up window.
 4. Bulk-add the region's Atlas Functions outbound IPs to the runtime Service Account's API access list, and print them plus the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)). If the add fails, the installer exits non-zero and prints a `curl` command to add them yourself.
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
 
-> **Important (New Projects):** During installation, you can automatically grant the runtime Service Account (`atlas-scheduler-runtime`) the **Project Cluster Manager** role on all existing projects (with an optional exclusion filter). **Atlas Scheduler will not manage clusters in newly created projects** until you grant `atlas-scheduler-runtime` the **Project Cluster Manager** role on those new projects (or re-run `npm run install:atlas`).
+> **Important (New Projects):** During installation, you can automatically grant the runtime Service Account (`atlas-power-tools-runtime`) the **Project Cluster Manager** role on all existing projects (with an optional exclusion filter). **Atlas Power Tools will not manage clusters in newly created projects** until you grant `atlas-power-tools-runtime` the **Project Cluster Manager** role on those new projects (or re-run `npm run install:atlas`).
 
 ### Manual Atlas UI Installation
 
 If you prefer manual setup:
 
-1. Create a dedicated project (`atlas-scheduler`) and an M0 cluster (`scheduler-state`).
+1. Create a dedicated project (`atlas-power-tools`) and an M0 cluster (`scheduler-state`).
 2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
 3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
 4. Copy-paste the 5 built files from `atlas-app/functions/` (`runScheduler.js`, `evaluateAndApplyCluster.js`, `sendNotifications.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.
@@ -99,7 +99,7 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 
 > **Sharded clusters:** Symmetric sharded clusters (`SHARDED`) are supported automatically — scaling applies uniformly across all shards. Asymmetric shard scaling is intentionally excluded in Phase 1 so clusters remain editable in the Atlas UI.
 >
-> **Onboarding new projects later:** Run `npm run grant:projects` to grant the existing `atlas-scheduler-runtime` Service Account `Project Cluster Manager` on newly created Atlas projects without re-running the installer or rotating secrets.
+> **Onboarding new projects later:** Run `npm run grant:projects` to grant the existing `atlas-power-tools-runtime` Service Account `Project Cluster Manager` on newly created Atlas projects without re-running the installer or rotating secrets.
 
 > **Client secret lifetime:** Atlas service-account secrets expire. The installer requests 8760 hours (365 days), which is the Atlas maximum. An organization setting, `maxServiceAccountSecretValidityInHours`, can cap that lower (8–8760). While the stored secret is within 30 days of expiry, the scheduler sends one reminder per day on the configured webhook. Re-run `npm run install:atlas` before it expires. That reuses the service account and stores a new secret. `npm run upgrade` does not rotate it.
 
@@ -151,7 +151,7 @@ npm run upgrade                # atomic App Services draft deployment
 
 ## Acknowledgements
 
-This project is inspired by [wbleonard/atlas-cluster-automation-v2](https://github.com/wbleonard/atlas-cluster-automation-v2) (MIT License), which demonstrated using Atlas cluster tags with a serverless automation to manage cluster pause schedules. Atlas Scheduler extends that idea with scale, arbitrary parameter, one-time, and preview capabilities, along with an automated installer and in-place upgrades.
+This project is inspired by [wbleonard/atlas-cluster-automation-v2](https://github.com/wbleonard/atlas-cluster-automation-v2) (MIT License), which demonstrated using Atlas cluster tags with a serverless automation to manage cluster pause schedules. Atlas Power Tools extends that idea with scale, arbitrary parameter, one-time, and preview capabilities, along with an automated installer and in-place upgrades.
 
 ---
 

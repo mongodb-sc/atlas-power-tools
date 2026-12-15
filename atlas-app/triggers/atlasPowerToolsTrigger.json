@@ -1,5 +1,5 @@
 {
-  "name": "atlasTagSchedulerTrigger",
+  "name": "atlasPowerToolsTrigger",
   "type": "SCHEDULED",
   "config": {
     "schedule": "*/15 * * * *"

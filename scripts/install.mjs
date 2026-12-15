@@ -193,7 +193,7 @@ function assertRegionSupportsCluster(region) {
 async function main() {
   const rl = createPrompter({ input, output });
   try {
-    console.log(`\nAtlas Scheduler v${pkg.version} — Automated Installer\n`);
+    console.log(`\nAtlas Power Tools v${pkg.version} — Automated Installer\n`);
 
     const orgId = process.env.ATLAS_ORG_ID || (await rl.ask('Atlas Organization ID: ')).trim();
     const installPub = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.askSecret('Install-time Programmatic API Public Key (not stored in Atlas): ')).trim();
@@ -218,7 +218,7 @@ async function main() {
     ).trim().toUpperCase();
 
     // 1. Dedicated state project (find-or-create by name).
-    const stateProjectName = process.env.SCHEDULER_PROJECT_NAME || 'atlas-scheduler';
+    const stateProjectName = process.env.SCHEDULER_PROJECT_NAME || 'atlas-power-tools';
     const existingGroups = await atlasV2DigestFetch(`${ATLAS_V2}/orgs/${orgId}/groups`, {
       publicKey: installPub,
       privateKey: installPriv
@@ -497,7 +497,7 @@ async function main() {
       createDraft: () => appServicesFetch(token, `${base}/drafts`, { method: 'POST', body: {} }),
       discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
       deploy: (d, name) => appServicesFetch(token, `${base}/drafts/${d._id}/deployment`, { method: 'POST', body: { name } }),
-      deployName: `Install atlas-scheduler v${pkg.version}`,
+      deployName: `Install atlas-power-tools v${pkg.version}`,
       apply: async () => {
         console.log('\nApplying configuration to the Triggers app (draft)...');
 
@@ -683,7 +683,7 @@ async function main() {
       console.log('  2. When ready for live mutations, set dryRun: false in the SCHEDULER_CONFIG Atlas Value.');
     }
     console.log(
-      `\nNote: Atlas Scheduler will NOT manage clusters in newly created projects until you grant the runtime Service Account (${P.RUNTIME_SA_NAME}) the "Project Cluster Manager" role on those new projects (or re-run npm run install:atlas).\n`
+      `\nNote: Atlas Power Tools will NOT manage clusters in newly created projects until you grant the runtime Service Account (${P.RUNTIME_SA_NAME}) the "Project Cluster Manager" role on those new projects (or re-run npm run install:atlas).\n`
     );
   } finally {
     rl.close();

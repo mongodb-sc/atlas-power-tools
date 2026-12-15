@@ -1,7 +1,7 @@
-# Atlas Tag Scheduler — Requirements Specification (v1.1)
+# Atlas Power Tools — Requirements Specification (v1.1)
 
 ## 1. Overview
-**Atlas Tag Scheduler** is a 100% serverless, tag-driven MongoDB Atlas cluster scheduler running exclusively on **MongoDB Atlas Triggers & Functions** (Atlas App Services). It automatically **pauses/resumes**, **scales up/down**, and **modifies cluster parameters** on repeatable or one-time schedules across an Atlas organization, with built-in **7-day upcoming event previews**, **audit state persistence**, and **enterprise security guardrails**.
+**Atlas Power Tools** is a 100% serverless, tag-driven MongoDB Atlas cluster scheduler running exclusively on **MongoDB Atlas Triggers & Functions** (Atlas App Services). It automatically **pauses/resumes**, **scales up/down**, and **modifies cluster parameters** on repeatable or one-time schedules across an Atlas organization, with built-in **7-day upcoming event previews**, **audit state persistence**, and **enterprise security guardrails**.
 
 ---
 
@@ -19,7 +19,7 @@
     - The App Services → Atlas region-name mapping (e.g., `aws-us-east-1` → `US_EAST_1`, `azure-eastus2` → `US_EAST_2`) is a static table in the installer, validated at runtime against the `availableRegions` response. Any App Services region without a verified mapping is not offered.
     - Region proximity for the nearest-M0 fallback uses a static table of approximate geographic coordinates per Atlas region (no `Intl` dependency).
 - **Auto-Provisioned M0 State & Audit Cluster:**
-  - During setup, `scripts/install.mjs` creates a dedicated Atlas Project (default: `atlas-scheduler`, idempotent if it already exists) and provisions an **M0 Free Tier** cluster (`scheduler-state`, `providerName: "TENANT"`) in the **same cloud provider and region** as the chosen Triggers deployment. If the chosen region does not host M0, the installer applies the M0 eligibility rules in Section 2 (nearest-M0 fallback with warning, or an existing state-project cluster).
+  - During setup, `scripts/install.mjs` creates a dedicated Atlas Project (default: `atlas-power-tools`, idempotent if it already exists) and provisions an **M0 Free Tier** cluster (`scheduler-state`, `providerName: "TENANT"`) in the **same cloud provider and region** as the chosen Triggers deployment. If the chosen region does not host M0, the installer applies the M0 eligibility rules in Section 2 (nearest-M0 fallback with warning, or an existing state-project cluster).
   - Links the M0 cluster as the `mongodb-atlas` data source for the Triggers app and automatically adds its project ID to `excludedProjectIds`.
   - **Bring-Your-Own Cluster Option (corrected):** A user-supplied **connection string is NOT supported**. Atlas App Services linked data sources must be clusters in the same Atlas project as the Triggers app, and Atlas Functions cannot connect to clusters in other projects with a MongoDB driver (accessed only via `context.services.get("mongodb-atlas")`). The BYO option is therefore: link an **existing cluster in the state project** (any tier, including M10+ in any region) via its `clusterName`. This is also the path for org M0 quota limits.
 - **Atlas Function Runtime Constraints:**
@@ -57,7 +57,7 @@
 - Organization-wide discovery via Atlas Admin API v2 (`/api/atlas/v2/orgs/{orgId}/groups` → `/groups/{groupId}/clusters`) with pagination and `429` backoff.
 - Configurable targeting filters:
   - `includedProjectIds` (allowlist; empty = all projects except excluded)
-  - `excludedProjectIds` (denylist; auto-includes the `atlas-scheduler` state project)
+  - `excludedProjectIds` (denylist; auto-includes the `atlas-power-tools` state project)
   - `excludedClusterNames` (optional cluster denylist)
 
 ---
@@ -126,7 +126,7 @@ Format: `<action>@<when>`
 
 ---
 
-## 7. State & Audit Database Schema (`atlas_scheduler` on Linked M0)
+## 7. State & Audit Database Schema (`atlas_power_tools` on Linked M0)
 With retention pruned by every run (`pruneExpired`) to stay well within M0's 512 MB cap:
 - **`runs`** (retention: 90 days): Trigger run summaries (`runId`, `startedAt`, `finishedAt`, `windowStart`, `windowEnd`, `dryRun`, counts).
 - **`executions`** (retention: 90 days): Per-cluster action audit records (`runId`, `timestamp`, `projectId`, `projectName`, `clusterName`, `ruleName`, `source`, `scheduleType`, `actionSummary`, `patchPayload`, `previousState`, `status`, `errorMessage`, `durationMs`).
@@ -143,7 +143,7 @@ With retention pruned by every run (`pruneExpired`) to stay well within M0's 512
    - Returns: `summary`, chronologically sorted `events` (UTC + local timestamp, project, cluster, rule source, schedule type, action summary, before/after diff, `isCurrentlyNoOp`, event warnings), and org-wide `warnings`.
 5. **`getAuditHistory(options)`** — Queries recent `runs` and `executions` from the M0 state cluster (filtered by `days`, `projectId`, `clusterName`, `status`).
 
-Every function emits structured `start`/`done`/`error` logs through `redactSecrets` so no API keys, OAuth tokens, or webhook URLs are exposed in logs or the `atlas_scheduler` database. Each bundle stays under App Services' 100,000-character function source limit.
+Every function emits structured `start`/`done`/`error` logs through `redactSecrets` so no API keys, OAuth tokens, or webhook URLs are exposed in logs or the `atlas_power_tools` database. Each bundle stays under App Services' 100,000-character function source limit.
 
 ---
 
@@ -152,7 +152,7 @@ Every function emits structured `start`/`done`/`error` logs through `redactSecre
 - **Automated Installer (`scripts/install.mjs`):**
   - Interactive & env-var modes.
   - Lets users pick **only Atlas App Services–supported Cloud Providers & Regions** (dynamically fetched via `/provider_regions` + curated fallback).
-  - Auto-provisions `atlas-scheduler` project + M0 `scheduler-state` cluster in matching provider/region (or links existing cluster).
+  - Auto-provisions `atlas-power-tools` project + M0 `scheduler-state` cluster in matching provider/region (or links existing cluster).
   - Deploys Functions, Values, Secrets, and Scheduled Trigger.
   - Displays the **exact Outbound IP Access List** for the chosen provider/region + official MongoDB IP list reference URL, with optional automatic addition to the runtime Service Account's IP Access List.
 - **Manual Atlas UI Guide & Complete `README.md`:** Least-privilege RBAC guide, IP Access List instructions, Terraform `ignore_changes` guidance, Tag & Preset Cookbook, and `previewUpcomingEvents` / `getAuditHistory` examples.

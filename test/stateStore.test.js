@@ -41,7 +41,7 @@ function fakeService({ failDeleteMany = false, failInsertMany = false } = {}) {
 describe('stateStore.recordLockKeys', () => {
   it('stores each lockKey as _id so the built-in _id index enforces uniqueness', async () => {
     const f = fakeService();
-    const store = createStateStore(f.service, 'atlas_scheduler', 90);
+    const store = createStateStore(f.service, 'atlas_power_tools', 90);
     await store.recordLockKeys(['p1:c1:r1:2026-12-11T12:00'], '2026-12-11T12:00');
     assert.equal(f.inserts.length, 1);
     assert.equal(f.inserts[0].collection, 'locks');
@@ -53,13 +53,13 @@ describe('stateStore.recordLockKeys', () => {
 
   it('tolerates duplicate-key errors from concurrent runs', async () => {
     const f = fakeService({ failInsertMany: true });
-    const store = createStateStore(f.service, 'atlas_scheduler', 90);
+    const store = createStateStore(f.service, 'atlas_power_tools', 90);
     await assert.doesNotReject(store.recordLockKeys(['k'], 'b'));
   });
 
   it('supports per-entry bucketKey objects and multi-bucket $in lock lookups', async () => {
     const f = fakeService();
-    const store = createStateStore(f.service, 'atlas_scheduler', 90);
+    const store = createStateStore(f.service, 'atlas_power_tools', 90);
     await store.recordLockKeys([
       { lockKey: 'p1:c1:r1:2026-12-11T12:00', bucketKey: '2026-12-11T12:00' }
     ], '2026-12-11T12:15');
@@ -83,7 +83,7 @@ describe('stateStore.recordLockKeys', () => {
 describe('stateStore.pruneExpired', () => {
   it('deletes runs/executions older than retention and locks older than 7 days', async () => {
     const f = fakeService();
-    const store = createStateStore(f.service, 'atlas_scheduler', 90);
+    const store = createStateStore(f.service, 'atlas_power_tools', 90);
     const now = new Date('2026-12-11T12:00:00Z');
     const res = await store.pruneExpired(now);
     assert.deepEqual(res, { runs: 2, executions: 2, locks: 2 });
@@ -97,7 +97,7 @@ describe('stateStore.pruneExpired', () => {
 
   it('reports a delete failure as an error object instead of throwing', async () => {
     const f = fakeService({ failDeleteMany: true });
-    const store = createStateStore(f.service, 'atlas_scheduler', 90);
+    const store = createStateStore(f.service, 'atlas_power_tools', 90);
     const res = await store.pruneExpired(new Date());
     assert.equal(res.error, 'deleteMany failed');
   });
@@ -105,7 +105,7 @@ describe('stateStore.pruneExpired', () => {
 
 describe('stateStore without a linked cluster', () => {
   it('is a no-op that returns empty results', async () => {
-    const store = createStateStore(null, 'atlas_scheduler', 90);
+    const store = createStateStore(null, 'atlas_power_tools', 90);
     assert.equal(store.enabled, false);
     assert.deepEqual(await store.pruneExpired(new Date()), { runs: 0, executions: 0, locks: 0 });
     assert.deepEqual(await store.getExistingLockKeys('b'), []);

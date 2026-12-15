@@ -78,7 +78,7 @@ function buildStateStore(context, config) {
   }
   return __req("stateStore").createStateStore(
     mdbService,
-    config.stateDbName || "atlas_scheduler",
+    config.stateDbName || "atlas_power_tools",
     config.auditRetentionDays || 90
   );
 }
