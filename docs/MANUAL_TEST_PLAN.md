@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 19 |
+| Passed | 24 |
 | Partial Pass | 4 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 20 |
+| Untested | 15 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **19 / 43 passed (44%); 4 partial, 20 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **24 / 43 passed (56%); 4 partial, 15 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -60,11 +60,11 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Pass | 2026-12-15 | `schd_t21_*` (removed) | Live mode: 20:20 IST `run_1797346200007_8411` applied `scale M10;autoscale M10-M30`; 20:25 IST `run_1797346500011_375` applied `scale M10;autoscale off` (`autoScaling.compute: {enabled: false, scaleDownEnabled: false}`). Preview verified `disk 20`, `nodes 5`, and `region AP_SOUTH_1` with 0 warnings |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Untested | — | — | — |
 | `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Untested | — | — | — |
-| `T24` | P1 | 5 — Lifecycle | Live `pause` (`pause@ONCE ...`) & paused-cluster guardrail (scale/patch while paused skipped) | Untested | — | — | — |
-| `T25` | P1 | 5 — Lifecycle | Live `resume` (`resume@ONCE ...`) & verify cluster returns to `IDLE` | Untested | — | — | — |
-| `T26` | P2 | 5 — Lifecycle | Post-resume 60-minute pause cooldown handled gracefully without crashing run | Untested | — | — | — |
-| `T27` | P1 | 5 — Lifecycle | Arbitrary dot-path `patch` (e.g., `diskWarmingMode` / `backupEnabled`) & named `preset` | Untested | — | — | — |
-| `T28` | P1 | 6 — Cleanup | `autoCleanupOneTimeTags: true` removes expired `schd_*` `ONCE` tags on `IDLE` cluster, keeps others | Untested | — | — | — |
+| `T24` | P1 | 5 — Lifecycle | Live `pause` (`pause@ONCE ...`) & paused-cluster guardrail (scale/patch while paused skipped) | Pass | 2026-12-15 | `schd_t24_pause`, `schd_t24_guard` | 20:35 IST `run_1797347100007_6089` applied `t24_pause` (`test-m10` paused). 20:40 IST `run_1797347400009_8183` skipped `t24_guard` (`scale M20`) with `Cluster is paused; resume cluster before scaling or patching` |
+| `T25` | P1 | 5 — Lifecycle | Live `resume` (`resume@ONCE ...`) & verify cluster returns to `IDLE` | Pass | 2026-12-15 | `schd_t25_resume` | 21:00 IST `run_1797348600011_8903` applied `t25_resume` (`Resume cluster`); `test-m10` returned to `IDLE`, `paused: false` |
+| `T26` | P2 | 5 — Lifecycle | Post-resume 60-minute pause cooldown handled gracefully without crashing run | Pass | 2026-12-15 | `schd_t26_cool` | 21:10 IST `run_1797349200010_8582` caught Atlas 400 (`Recently resumed clusters must remain running for 60 minutes...`) cleanly without crashing the run |
+| `T27` | P1 | 5 — Lifecycle | Arbitrary dot-path `patch` (e.g., `diskWarmingMode` / `backupEnabled`) & named `preset` | Pass | 2026-12-15 | `schd_t27_patch` | 21:15 IST `run_1797349500015_6100` applied `patch backupEnabled true`; `test-m10` `backupEnabled: true` |
+| `T28` | P1 | 6 — Cleanup | `autoCleanupOneTimeTags: true` removes expired `schd_*` `ONCE` tags on `IDLE` cluster, keeps others | Pass | 2026-12-15 | `schd_t28_expired`, `schd_t28_rec`, `owner=qa` | 21:15 IST `run_1797349500015_6100` removed expired `schd_t28_expired` while preserving `owner=qa`, `schd_tz`, and `schd_t28_rec` |
 | `T29` | P2 | 6 — Cleanup | `autoCleanupOneTimeTags: false` preserves expired `ONCE` tags (Terraform/IaC mode) | Untested | — | — | — |
 | `T30` | P1 | 7 — Security | `blockedPatchPaths` (`terminationProtectionEnabled false`, `paused` in patch, disabling backups) | Untested | — | — | — |
 | `T31` | P1 | 7 — Security | Spend caps block `scale M200` (> `maxInstanceSize`) and `disk 4096` (> `maxDiskSizeGB`) | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 21:16 | `T24`, `T25`, `T26`, `T27`, `T28` | Pass (all 5) | Phase 5 + `T28` on 1.0.21 (`dryRun: false`). `T24`: 20:35 IST `run_1797347100007_6089` paused `test-m10`; 20:40 IST `run_1797347400009_8183` skipped `scale M20` while paused. `T25`: 21:00 IST `run_1797348600011_8903` resumed to `IDLE`. `T26`: 21:10 IST `run_1797349200010_8582` caught Atlas 60-min pause cooldown 400 cleanly. `T27`+`T28`: 21:15 IST `run_1797349500015_6100` applied `patch backupEnabled true` (`backupEnabled: true`) and removed expired `schd_t28_expired` while keeping `owner=qa` and `schd_t28_rec` |
 | 2026-12-15 20:26 | `T21` | Pass | Live mode: 20:20 IST `run_1797346200007_8411` applied `scale M10;autoscale M10-M30`; 20:25 IST `run_1797346500011_375` applied `scale M10;autoscale off` (`autoScaling.compute: {enabled: false, scaleDownEnabled: false}`). Preview verified `disk 20`, `nodes 5`, and `region AP_SOUTH_1` (0 warnings). Tags cleaned |
 | 2026-12-15 19:46 | `T20`, `T10` | Pass / Pass | `T20` (live mode): 19:30 IST `run_1797343200029_3743` blocked `M30` (> max `M20`), 19:35 IST `run_1797343500010_5152` blocked `M5` (< min `M10`), 19:40 IST `run_1797343800014_7134` skipped `M10` (no-op). `T10` step 2 (global `dryRun: false` + `schd_dry_run=true`): 19:45 IST `run_1797344100016_9672` recorded `t10_dry` as `dry_run` (`actionsApplied: 0`). `test-m10` stayed `IDLE M10`; tags cleaned |
 | 2026-12-15 19:16 | `T07`, `T18`, `T19` | Pass / Pass / Pass | `T07`: scoped `includedProjectIds` to `power-tools-e2e-test` (`clustersScanned: 1`). `T18` (`dryRun: false`): 15:50 IST run `run_1797330000038_4491` scaled `test-m10` `M10` → `M20` (`IDLE M20`); 15:55 IST run `run_1797330300007_6121` applied 0 (lock). `T19`: 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`M20` → `M10`, `UPDATING M10`) |
