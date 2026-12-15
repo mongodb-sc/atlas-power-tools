@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 4 |
-| Partial Pass | 2 |
+| Passed | 9 |
+| Partial Pass | 5 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 37 |
+| Untested | 29 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **5 / 43 passed (12%); 2 partial, 36 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **9 / 43 passed (21%); 5 partial, 29 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -44,11 +44,11 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `power-tools-state`, 5 functions, Values, Secrets, `*/5` trigger | Partial Pass | 2026-12-15 | — | Project, M0 IDLE, 5 functions, Values, Secrets verified. Installer created trigger `atlasPowerToolsTrigger` on `*/15` with `windowMinutes` 15. Changed to `*/5 * * * *` (trigger `6b20dd08b83439a02ca76ca8`) and `windowMinutes: 5` (config deploy `6b20dd8174aac82e3d2c2db0`, successful). `dryRun: true` confirmed. Installer default is a follow-up to fix |
 | `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `power-tools-e2e-test` only | Pass | 2026-12-15 | — | SA org role `ORG_READ_ONLY`. `npm run grant:projects` granted `GROUP_CLUSTER_MANAGER` to `power-tools-e2e-test` only (event `SERVICE_ACCOUNT_ADDED_TO_GROUP` 06:26 UTC). All other projects excluded |
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `power-tools-state`, no 403) | Partial Pass | 2026-12-15 | — | 12:16 IST preview (`days: 7`): `clustersScanned` 3, 0 events, 0 warnings, no 403. The preview output does not list cluster names, so `test-m10` inclusion and the `power-tools-state` exclusion are not yet directly confirmed. Confirm with a scheduled tag in `T09`. Observation: 3 clusters are scanned across projects, including ones where the runtime SA has no grant (`DemoEnv`, `Prithvi Demo` Cluster0 expected). Check this before any live mutation is allowed outside `power-tools-e2e-test` |
-| `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Untested | — | — | — |
-| `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Untested | — | — | — |
-| `T10` | P1 | 2 — Dry Run | Per-cluster `schd_dry_run` (`true`/`false`) & `schd_enabled = false` kill-switch | Untested | — | — | — |
-| `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 retention/locks | Untested | — | — | — |
-| `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Untested | — | — | — |
+| `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Pass | 2026-12-15 | — | 13:25 IST scan of 15 function-log entries: no private key, client secret, token, or webhook token. Slack URL logged as `hooks.slack.com/services/[REDACTED]`. `api_requests` rows have no private key, access token, or Authorization field |
+| `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Pass | 2026-12-15 | `schd_test_scale` | Tag `scale M20@ONCE 2026-12-15 13.11`. Preview shows `test-m10` M10 → M20 (confirms `T07` inclusion). 13:10 run `run_1797320400015_8293`: `dry_run` audit row with diff, `dryRunCount` 1, `applied` 0. Cluster `IDLE` M10. No scale event after the tag change in the activity feed. Slack `run_summary` sent |
+| `T10` | P1 | 2 — Dry Run | Per-cluster `schd_dry_run` (`true`/`false`) & `schd_enabled = false` kill-switch | Partial Pass | 2026-12-15 | `schd_enabled` | Step 1 pass: `schd_enabled=false` gives 0 events for `test-m10` in the preview. Step 2 (`schd_dry_run` while global `dryRun` is false) needs live mode, so it moves to Phase 4. Test tag removed afterward |
+| `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 retention/locks | Partial Pass | 2026-12-15 | — | Filters verified: `projectId` + `clusterName` + `status: dry_run` returned the 13:10 execution; `status: applied` returned 0. TTL and unique index check on `atlas_power_tools` (`runs`, `executions`, `locks`, `api_requests`) still needs a read-only DB user (deferred) |
+| `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Pass | 2026-12-15 | `schd_tz` | ONCE 13.20 with `America_New_York` → 18:20Z = 23:50 IST; with `outputTimezone` NY → 13:20 `-05:00`. `UTC+05.30` and `Asia_Kolkata` → 07:50Z = 13:20 `+05:30`. DST transitions covered by unit tests only |
 | `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Untested | — | — | — |
 | `T14` | P2 | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `schd_preset` | Untested | — | — | — |
 | `T15` | P2 | 3 — Grammar | Named profile presets (`schd_preset` referencing `SCHEDULER_PRESETS`) | Untested | — | — | — |
@@ -70,9 +70,9 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T31` | P1 | 7 — Security | Spend caps block `scale M200` (> `maxInstanceSize`) and `disk 4096` (> `maxDiskSizeGB`) | Untested | — | — | — |
 | `T32` | P1 | 7 — Security | `protectedTags` (`environment: production`) blocks `pause` (`block_pause`) & all (`block_all`) | Untested | — | — | — |
 | `T33` | P1 | 7 — Security | Malformed tag fault isolation (`schd_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Untested | — | — | — |
-| `T34` | P2 | 8 — Alerts | Run summary webhook (Slack) & `webhookMode` (`actions_and_errors`, `errors_only`, `all`, `off`) | Untested | — | — | — |
+| `T34` | P2 | 8 — Alerts | Run summary webhook (Slack) & `webhookMode` (`actions_and_errors`, `errors_only`, `all`, `off`) | Partial Pass | 2026-12-15 | — | Slack `run_summary` sent for the 13:10 dry-run (`sendNotifications` `sent: true`, channel `slack`, `actions_and_errors`). `api_requests` webhook row: status 200, attempt 1. Other `webhookMode` values not yet tested |
 | `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Untested | — | — | — |
-| `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Untested | — | — | — |
+| `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Pass | 2026-12-15 | — | 13:10 log entry for `runScheduler` shows `fn`-tagged messages for `evaluateAndApplyCluster` (start and done per cluster) and `sendNotifications` (start and done, `sent: true`). Redacted |
 | `T43` | P1 | 8 — Alerts | Client-secret expiry reminder: one Slack message per local day while `clientSecretExpiresAt` is within 30 days | Untested | — | — | — |
 | `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Untested | — | — | — |
 | `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Untested | — | — | — |
@@ -365,7 +365,8 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
-| 2026-12-15 12:47 | `T02`, `T07` | Pass / Partial Pass | `test-m10` reached `IDLE` at 12:16 IST. `T07` preview (`days: 7`, no tags yet): `clustersScanned` 3, 0 events, 0 warnings, no 403. See the `T07` row for the open question about cluster scope |
+| 2026-12-15 13:30 | `T08`, `T09`, `T10`, `T11`, `T12`, `T34`, `T36` | Pass / Pass / Partial / Partial / Pass / Partial / Pass | Phase 2 dry-run on 1.0.21, all on the 5-minute cycle. `T09`: 13:10 run `run_1797320400015_8293` recorded `dry_run` M10 → M20, cluster untouched, Slack summary sent. `T10` step 1: kill-switch gave 0 events. `T12`: timezone conversions verified in UTC and local output. `T11`: filters verified; index and TTL check deferred. `T08`: logs and `api_requests` clean. Also confirmed `T07` scope concern: the 13:10 run logged `evaluateAndApplyCluster` for two `Cluster0` clusters outside `power-tools-e2e-test` (DemoEnv, Prithvi Demo), so discovery reads clusters in projects with no grant. Dry-run only, so no writes. Left open per instruction |
+| 2026-12-15 12:16 | `T02`, `T07` | Pass / Partial Pass | `test-m10` reached `IDLE` at 12:16 IST. `T07` preview (`days: 7`, no tags yet): `clustersScanned` 3, 0 events, 0 warnings, no 403. See the `T07` row for the open question about cluster scope |
 | 2026-12-15 12:10 | `T01`, `T02`, `T04`, `T05`, `T06` | Pass / In progress / Pass / Partial Pass / Pass | Restart, phase 0–1. Stale `atlas-power-tools` (recreated by an earlier install run, `scheduler-state` `CREATING`) deleted once its cluster finished deleting. Installer exit 0 (`npm run install:atlas`): project `atlas-power-tools` (`6b20daace76b3d28f9cc01b7`), M0 `power-tools-state` IDLE, 5 functions, Values, Secrets. Installer set trigger `*/15` and `windowMinutes` 15; both changed to `*/5` and 5 through the Admin API (deployed, `dryRun: true`). `grant:projects` granted `GROUP_CLUSTER_MANAGER` to `power-tools-e2e-test` only. `test-m10` still `CREATING` since 11:08 IST, so `T02` and the discovery and test steps wait for `IDLE` |
 | 2026-12-15 11:30 | `T03` | Pass | Restart from the beginning on 1.0.21 (`schd_` prefix, `*/5`, Slack, `atlas-power-tools` project, state cluster `power-tools-state`, test project `power-tools-e2e-test`). `npm test`: 123/123 pass; `runScheduler.js` 99,914 bytes. Pushed `d8177d5` (renames). Earlier `atlas-power-tools` and `scheduler-e2e-test` projects and their clusters were deleted by the user. New `power-tools-e2e-test` (`6b20d26186bd19f0d1c0dee9`) with `test-m10` (M10, AWS `AP_SOUTH_1`) created at 11:0x IST and provisioning. `T01` and `T02` are not yet marked Pass (waiting on deletion to finish and user go-ahead). Test plan corrected: progress table, stale `atlas-scheduler` and Google Chat references, 5-minute cadence, and the digest test (fires only in the `H:00` bucket) |
 | 2026-12-14 09:40 | `T40`, `T41` | Pass / Pass | Teardown. `test-m10` terminated (09:34 IST); project `scheduler-e2e-test` deleted. Read-only DB user `scheduler_readonly_check` and IP entry `104.30.164.1` removed from `atlas-scheduler`. Org Owner key `ajay-local-api-key` revoked. Local `~/.atlas-scheduler-test.env` and `~/.atlas-scheduler-state-uri` deleted. Still open for the user: regenerate the Google Chat webhook and update `WEBHOOK_URL` in Atlas. The `atlas-scheduler` project, its M0, and the `*/15` trigger remain (`dryRun: true`, no clusters to act on) |
