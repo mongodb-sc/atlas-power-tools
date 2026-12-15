@@ -33,11 +33,11 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | ID | Priority | Phase | Test Case | Status | Version | Tested tags | Evidence / Notes |
 |---|---|---|---|---|---|---|---|
 | `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Untested | — | — | — |
-| `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | Untested | — | — | — |
+| `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `power-tools-e2e-test` project with M10 `test-m10` | Untested | — | — | — |
 | `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k bytes) | Untested | — | — | — |
 | `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, Slack webhook, outbound IPs) | Untested | — | — | — |
-| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/5` trigger | Untested | — | — | — |
-| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Untested | — | — | — |
+| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `power-tools-state`, 5 functions, Values, Secrets, `*/5` trigger | Untested | — | — | — |
+| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `power-tools-e2e-test` only | Untested | — | — | — |
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Untested | — | — | — |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Untested | — | — | — |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Untested | — | — | — |
@@ -72,7 +72,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Untested | — | — | — |
 | `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Untested | — | — | — |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Untested | — | — | — |
-| `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Untested | — | — | — |
+| `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `power-tools-e2e-test` | Untested | — | — | — |
 | `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Untested | — | — | — |
 | `T42` | P1 | 4 — Scaling | Bounded catch-up (`catchUpWindowMinutes`): partial failure retries only failed actions next cycle; succeeded actions locked and never retried | Untested | — | — | — |
 
@@ -84,13 +84,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 ### `T01` — Clean previous installation
 1. In Atlas UI, open any existing `atlas-scheduler` project.
-2. Terminate `scheduler-state` (and any other clusters in that project), then delete the project.
+2. Terminate `power-tools-state` (and any other clusters in that project), then delete the project.
 3. Under Organization → Access Manager, revoke any old `atlas-scheduler-runtime*` Service Accounts and old install-time API keys.
 - **Pass:** No `atlas-scheduler` project or stale `atlas-scheduler-runtime` Service Account exists.
 
 ### `T02` — Create install-time key & test cluster
 1. Create a Programmatic API Key with **Organization Owner** and add **only your laptop's current public IP** to its IP Access List. (Never stored in Atlas Secrets.)
-2. Create project `scheduler-e2e-test` with one dedicated **M10** cluster named `test-m10` (e.g., AWS `AP_SOUTH_1`).
+2. Create project `power-tools-e2e-test` with one dedicated **M10** cluster named `test-m10` (e.g., AWS `AP_SOUTH_1`).
 - **Pass:** `test-m10` is `IDLE`.
 
 ### `T03` — Local pre-flight
@@ -121,7 +121,7 @@ At the prompts:
 
 ### `T05` — Verify Atlas resources
 In Atlas UI → `atlas-scheduler` project:
-- M0 cluster `scheduler-state` is `IDLE` and linked as `mongodb-atlas`.
+- M0 cluster `power-tools-state` is `IDLE` and linked as `mongodb-atlas`.
 - 5 functions exist: `runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`.
 - Values exist: `ATLAS_ORG_ID`, `SCHEDULER_CONFIG` (`dryRun: true`, `windowMinutes: 15`, `autoCleanupOneTimeTags: true`), `SCHEDULER_PRESETS`, `SCHEDULER_VERSION`.
 - Secrets exist: `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET` (and `WEBHOOK_URL` if configured).
@@ -129,8 +129,8 @@ In Atlas UI → `atlas-scheduler` project:
 - **Pass:** All resources present and match expected values.
 
 ### `T06` — Least-privilege RBAC
-Grant `atlas-scheduler-runtime` **Project Cluster Manager** on `scheduler-e2e-test` only (via `npm run grant-projects` or Atlas UI).
-- **Pass:** Service Account has `Organization Read Only` at org level and `Project Cluster Manager` only on `scheduler-e2e-test`.
+Grant `atlas-power-tools-runtime` **Project Cluster Manager** on `power-tools-e2e-test` only (via `npm run grant:projects` or Atlas UI).
+- **Pass:** Service Account has `Organization Read Only` at org level and `Project Cluster Manager` only on `power-tools-e2e-test`.
 
 ### `T07` — Org discovery & scope filters
 In Atlas UI → Functions → `previewUpcomingEvents`, run:
@@ -341,7 +341,7 @@ Verify rollback via Atlas Triggers Deployment History (or `git checkout <prev>` 
 ## Phase 10 — Cleanup & Post-Test Security
 
 ### `T40` — Terminate test cluster
-Terminate `test-m10` and delete `scheduler-e2e-test` (leave `atlas-scheduler` M0 only if you want to keep audit history).
+Terminate `test-m10` and delete `power-tools-e2e-test` (leave `atlas-power-tools` M0 only if you want to keep audit history).
 - **Pass:** Zero billable clusters left running.
 
 ### `T41` — Rotate credentials & clean local files

@@ -45,7 +45,7 @@ npm run install:atlas
 The installer will:
 
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
-2. Create (or reuse) the `atlas-power-tools` project + M0 `scheduler-state` cluster.
+2. Create (or reuse) the `atlas-power-tools` project + M0 `power-tools-state` cluster.
 3. Deploy the 5 modular Atlas Functions (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Missed or failed actions are automatically retried within `catchUpWindowMinutes` (default `60` minutes; already-succeeded actions are locked per cluster and never retried). Expired `schd_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`) once past the catch-up window.
 4. Bulk-add the region's Atlas Functions outbound IPs to the runtime Service Account's API access list, and print them plus the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)). If the add fails, the installer exits non-zero and prints a `curl` command to add them yourself.
 
@@ -57,8 +57,8 @@ The installer will:
 
 If you prefer manual setup:
 
-1. Create a dedicated project (`atlas-power-tools`) and an M0 cluster (`scheduler-state`).
-2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
+1. Create a dedicated project (`atlas-power-tools`) and an M0 cluster (`power-tools-state`).
+2. Under **Triggers → Linked Data Sources**, link `power-tools-state` as `mongodb-atlas`.
 3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
 4. Copy-paste the 5 built files from `atlas-app/functions/` (`runScheduler.js`, `evaluateAndApplyCluster.js`, `sendNotifications.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.
 5. Create a Scheduled Trigger (`*/15 * * * *`) pointing to `runScheduler`. Keep this cron in step with `SCHEDULER_CONFIG.windowMinutes` (default `15`).

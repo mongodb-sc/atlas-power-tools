@@ -29,7 +29,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8
 const ATLAS_V2 = 'https://cloud.mongodb.com/api/atlas/v2';
 const APP_SERVICES_V3 = 'https://services.cloud.mongodb.com/api/admin/v3.0';
 const ACCEPT_V2 = 'application/vnd.atlas.2025-03-12+json';
-const STATE_CLUSTER_DEFAULT = 'scheduler-state';
+const STATE_CLUSTER_DEFAULT = 'power-tools-state';
 
 // Minimal RFC 2617 HTTP Digest helper for install-time Atlas Admin API v2 calls.
 // Throws on any non-2xx response; never returns an error object as success.

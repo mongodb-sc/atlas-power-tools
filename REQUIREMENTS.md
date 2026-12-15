@@ -19,7 +19,7 @@
     - The App Services → Atlas region-name mapping (e.g., `aws-us-east-1` → `US_EAST_1`, `azure-eastus2` → `US_EAST_2`) is a static table in the installer, validated at runtime against the `availableRegions` response. Any App Services region without a verified mapping is not offered.
     - Region proximity for the nearest-M0 fallback uses a static table of approximate geographic coordinates per Atlas region (no `Intl` dependency).
 - **Auto-Provisioned M0 State & Audit Cluster:**
-  - During setup, `scripts/install.mjs` creates a dedicated Atlas Project (default: `atlas-power-tools`, idempotent if it already exists) and provisions an **M0 Free Tier** cluster (`scheduler-state`, `providerName: "TENANT"`) in the **same cloud provider and region** as the chosen Triggers deployment. If the chosen region does not host M0, the installer applies the M0 eligibility rules in Section 2 (nearest-M0 fallback with warning, or an existing state-project cluster).
+  - During setup, `scripts/install.mjs` creates a dedicated Atlas Project (default: `atlas-power-tools`, idempotent if it already exists) and provisions an **M0 Free Tier** cluster (`power-tools-state`, `providerName: "TENANT"`) in the **same cloud provider and region** as the chosen Triggers deployment. If the chosen region does not host M0, the installer applies the M0 eligibility rules in Section 2 (nearest-M0 fallback with warning, or an existing state-project cluster).
   - Links the M0 cluster as the `mongodb-atlas` data source for the Triggers app and automatically adds its project ID to `excludedProjectIds`.
   - **Bring-Your-Own Cluster Option (corrected):** A user-supplied **connection string is NOT supported**. Atlas App Services linked data sources must be clusters in the same Atlas project as the Triggers app, and Atlas Functions cannot connect to clusters in other projects with a MongoDB driver (accessed only via `context.services.get("mongodb-atlas")`). The BYO option is therefore: link an **existing cluster in the state project** (any tier, including M10+ in any region) via its `clusterName`. This is also the path for org M0 quota limits.
 - **Atlas Function Runtime Constraints:**
@@ -152,7 +152,7 @@ Every function emits structured `start`/`done`/`error` logs through `redactSecre
 - **Automated Installer (`scripts/install.mjs`):**
   - Interactive & env-var modes.
   - Lets users pick **only Atlas App Services–supported Cloud Providers & Regions** (dynamically fetched via `/provider_regions` + curated fallback).
-  - Auto-provisions `atlas-power-tools` project + M0 `scheduler-state` cluster in matching provider/region (or links existing cluster).
+  - Auto-provisions `atlas-power-tools` project + M0 `power-tools-state` cluster in matching provider/region (or links existing cluster).
   - Deploys Functions, Values, Secrets, and Scheduled Trigger.
   - Displays the **exact Outbound IP Access List** for the chosen provider/region + official MongoDB IP list reference URL, with optional automatic addition to the runtime Service Account's IP Access List.
 - **Manual Atlas UI Guide & Complete `README.md`:** Least-privilege RBAC guide, IP Access List instructions, Terraform `ignore_changes` guidance, Tag & Preset Cookbook, and `previewUpcomingEvents` / `getAuditHistory` examples.

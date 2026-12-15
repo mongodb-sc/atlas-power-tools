@@ -266,7 +266,7 @@ describe('pollUntil', () => {
     await assert.rejects(
       pollUntil({
         check: async () => null,
-        label: 'cluster scheduler-state IDLE',
+        label: 'cluster power-tools-state IDLE',
         timeoutMs: 1000,
         intervalMs: 400,
         sleep: async (ms) => {
@@ -274,7 +274,7 @@ describe('pollUntil', () => {
         },
         now: () => t
       }),
-      /Timed out after 1s waiting for cluster scheduler-state IDLE/
+      /Timed out after 1s waiting for cluster power-tools-state IDLE/
     );
   });
 });
