@@ -74,19 +74,55 @@ function sleep(ms) {
   });
 }
 
-async function postWebhook(http, webhookUrl, body, retryDelayMs) {
+function redactWebhookUrl(url) {
+  const s = String(url || '');
+  const m = s.match(/^(https?:\/\/[^/?#]+)(\/[^/?#]*)?/i);
+  if (!m) return '[REDACTED]';
+  return m[1] + (m[2] || '') + '/[REDACTED]';
+}
+
+async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
   const req = {
     url: webhookUrl,
     headers: { 'Content-Type': ['application/json'] },
     body: JSON.stringify(body)
   };
+  const onRequest = meta && typeof meta.onRequest === 'function' ? meta.onRequest : null;
+  const safeUrl = redactWebhookUrl(webhookUrl);
+  async function logAttempt(attempt, status, durationMs) {
+    if (!onRequest) return;
+    const ok = status >= 200 && status < 300;
+    try {
+      await onRequest({
+        timestamp: new Date(),
+        source: 'webhook',
+        channel: (meta && meta.channel) || 'generic',
+        notificationType: (meta && meta.notificationType) || 'unknown',
+        method: 'POST',
+        url: safeUrl,
+        requestBody: body,
+        statusCode: status,
+        durationMs: durationMs,
+        attempt: attempt,
+        ok: ok,
+        error: ok ? null : 'Webhook HTTP ' + status
+      });
+    } catch (e) {
+      // Best-effort logging
+    }
+  }
+
+  let t0 = Date.now();
   let res = await http.post(req);
   let status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+  await logAttempt(1, status, Date.now() - t0);
   if (status === 429 || status >= 500) {
     const delay = typeof retryDelayMs === 'number' ? retryDelayMs : 1500;
     if (delay > 0) await sleep(delay);
+    t0 = Date.now();
     res = await http.post(req);
     status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+    await logAttempt(2, status, Date.now() - t0);
   }
   if (status < 200 || status >= 300) {
     return { ok: false, statusCode: status, reason: 'Webhook HTTP ' + status };
@@ -136,7 +172,11 @@ async function sendWebhookNotification(opts) {
     genericPayload: { event: 'atlas_power_tools_run', summary: summary, highlights: highlights }
   });
 
-  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+    onRequest: opts.onRequest,
+    channel: channel,
+    notificationType: 'run_summary'
+  });
   if (!postRes.ok) {
     return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
   }
@@ -188,7 +228,11 @@ async function sendClientSecretExpiryReminder(opts) {
       expiresAt: opts.expiresAt
     }
   });
-  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+    onRequest: opts.onRequest,
+    channel: channel,
+    notificationType: 'client_secret_expiry'
+  });
   if (!postRes.ok) {
     return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
   }
@@ -237,7 +281,11 @@ async function sendDailyDigestNotification(opts) {
     }
   });
 
-  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+    onRequest: opts.onRequest,
+    channel: channel,
+    notificationType: 'daily_digest'
+  });
   if (!postRes.ok) {
     return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
   }

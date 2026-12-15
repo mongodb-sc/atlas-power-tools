@@ -41,10 +41,21 @@ function createAtlasApiClient(opts) {
   }
 
   let cachedToken = null;
+  const onRequest = typeof opts.onRequest === 'function' ? opts.onRequest : null;
+
+  async function emitRequestLog(entry) {
+    if (!onRequest) return;
+    try {
+      await onRequest(entry);
+    } catch (e) {
+      // Best-effort logging
+    }
+  }
 
   async function getAccessToken() {
     if (cachedToken) return cachedToken;
     const basic = toBase64(opts.clientId + ':' + opts.clientSecret);
+    const t0 = Date.now();
     const resp = await http.post({
       url: ATLAS_OAUTH_TOKEN_URL,
       headers: {
@@ -54,8 +65,24 @@ function createAtlasApiClient(opts) {
       body: 'grant_type=client_credentials'
     });
     const data = parseJsonBody(resp);
-    if (resp.statusCode >= 400 || !data.access_token) {
-      throw new Error('OAuth2 token request failed (' + resp.statusCode + '): ' + (data.error_description || data.error || 'unknown error'));
+    const ok = resp.statusCode < 400 && Boolean(data.access_token);
+    const errMsg = ok ? null : (data.error_description || data.error || 'unknown error');
+    await emitRequestLog({
+      timestamp: new Date(),
+      source: 'atlas_oauth',
+      method: 'POST',
+      url: ATLAS_OAUTH_TOKEN_URL,
+      authMode: 'oauth',
+      publicKey: null,
+      clientId: opts.clientId || null,
+      requestBody: { grant_type: 'client_credentials' },
+      statusCode: resp.statusCode,
+      durationMs: Date.now() - t0,
+      ok: ok,
+      error: errMsg
+    });
+    if (!ok) {
+      throw new Error('OAuth2 token request failed (' + resp.statusCode + '): ' + errMsg);
     }
     cachedToken = data.access_token;
     return cachedToken;
@@ -87,8 +114,27 @@ function createAtlasApiClient(opts) {
     }
 
     const fn = method === 'GET' ? http.get : (method === 'PATCH' ? http.patch : http.post);
+    const t0 = Date.now();
     const resp = await fn.call(http, req);
     const data = parseJsonBody(resp);
+    const ok = resp.statusCode < 400;
+    const errDetail = ok ? null : (data.detail || data.reason || data.errorCode || JSON.stringify(data));
+
+    await emitRequestLog({
+      timestamp: new Date(),
+      source: 'atlas_admin_api',
+      method: method,
+      url: url,
+      path: path,
+      authMode: resolvedAuthMode,
+      publicKey: resolvedAuthMode === 'digest' ? (opts.publicKey || null) : null,
+      clientId: resolvedAuthMode === 'oauth' ? (opts.clientId || null) : null,
+      requestBody: bodyObj !== undefined ? bodyObj : null,
+      statusCode: resp.statusCode,
+      durationMs: Date.now() - t0,
+      ok: ok,
+      error: errDetail
+    });
 
     if (resp.statusCode === 403) {
       throw new Error(
@@ -97,8 +143,7 @@ function createAtlasApiClient(opts) {
       );
     }
     if (resp.statusCode >= 400) {
-      const detail = data.detail || data.reason || data.errorCode || JSON.stringify(data);
-      throw new Error('Atlas Admin API error (' + resp.statusCode + ') on ' + method + ' ' + path + ': ' + detail);
+      throw new Error('Atlas Admin API error (' + resp.statusCode + ') on ' + method + ' ' + path + ': ' + errDetail);
     }
     return data;
   }

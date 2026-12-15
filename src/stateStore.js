@@ -5,12 +5,13 @@ function createStateStore(mongodbService, dbName, retentionDays) {
     // Graceful no-op fallback if no cluster is linked
     return {
       enabled: false,
-      pruneExpired: async function () { return { runs: 0, executions: 0, locks: 0 }; },
+      pruneExpired: async function () { return { runs: 0, executions: 0, locks: 0, apiRequests: 0 }; },
       getExistingLockKeys: async function () { return []; },
       recordLockKeys: async function () {},
       insertRun: async function () {},
       insertExecutions: async function () {},
-      queryAuditHistory: async function () { return { runs: [], executions: [], note: 'No state cluster linked' }; }
+      insertApiRequest: async function () {},
+      queryAuditHistory: async function () { return { runs: [], executions: [], apiRequests: [], note: 'No state cluster linked' }; }
     };
   }
 
@@ -18,6 +19,7 @@ function createStateStore(mongodbService, dbName, retentionDays) {
   const runsCol = db.collection('runs');
   const executionsCol = db.collection('executions');
   const locksCol = db.collection('locks');
+  const apiRequestsCol = db.collection('api_requests');
   const ttlSeconds = Math.max(1, retentionDays || 90) * 86400;
 
   return {
@@ -32,7 +34,13 @@ function createStateStore(mongodbService, dbName, retentionDays) {
         const r = await runsCol.deleteMany({ startedAt: { $lt: auditCut } });
         const e = await executionsCol.deleteMany({ timestamp: { $lt: auditCut } });
         const l = await locksCol.deleteMany({ createdAt: { $lt: lockCut } });
-        return { runs: (r && r.deletedCount) || 0, executions: (e && e.deletedCount) || 0, locks: (l && l.deletedCount) || 0 };
+        const a = await apiRequestsCol.deleteMany({ timestamp: { $lt: auditCut } });
+        return {
+          runs: (r && r.deletedCount) || 0,
+          executions: (e && e.deletedCount) || 0,
+          locks: (l && l.deletedCount) || 0,
+          apiRequests: (a && a.deletedCount) || 0
+        };
       } catch (err) {
         return { error: err && err.message ? err.message : String(err) };
       }
@@ -75,6 +83,14 @@ function createStateStore(mongodbService, dbName, retentionDays) {
       if (!docs || docs.length === 0) return;
       await executionsCol.insertMany(docs);
     },
+    insertApiRequest: async function (doc) {
+      if (!doc) return;
+      try {
+        await apiRequestsCol.insertOne(doc);
+      } catch (e) {
+        // Best-effort request logging should never break API calls
+      }
+    },
     queryAuditHistory: async function (opts) {
       const days = Math.min(Math.max((opts && opts.days) || 7, 1), 90);
       const since = new Date(Date.now() - days * 86400000);
@@ -85,7 +101,8 @@ function createStateStore(mongodbService, dbName, retentionDays) {
 
       const runs = await runsCol.find({ startedAt: { $gte: since } }).sort({ startedAt: -1 }).limit(50).toArray();
       const executions = await executionsCol.find(execFilter).sort({ timestamp: -1 }).limit(200).toArray();
-      return { runs: runs, executions: executions };
+      const apiRequests = await apiRequestsCol.find({ timestamp: { $gte: since } }).sort({ timestamp: -1 }).limit(100).toArray();
+      return { runs: runs, executions: executions, apiRequests: apiRequests };
     }
   };
 }

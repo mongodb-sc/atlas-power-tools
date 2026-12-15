@@ -1466,9 +1466,18 @@ throw new Error('No Atlas API credentials configured. Set Service Account (ATLAS
 }
 }
 let cachedToken = null;
+const onRequest = typeof opts.onRequest === 'function' ? opts.onRequest : null;
+async function emitRequestLog(entry) {
+if (!onRequest) return;
+try {
+await onRequest(entry);
+} catch (e) {
+}
+}
 async function getAccessToken() {
 if (cachedToken) return cachedToken;
 const basic = toBase64(opts.clientId + ':' + opts.clientSecret);
+const t0 = Date.now();
 const resp = await http.post({
 url: ATLAS_OAUTH_TOKEN_URL,
 headers: {
@@ -1478,8 +1487,24 @@ Authorization: ['Basic ' + basic],
 body: 'grant_type=client_credentials'
 });
 const data = parseJsonBody(resp);
-if (resp.statusCode >= 400 || !data.access_token) {
-throw new Error('OAuth2 token request failed (' + resp.statusCode + '): ' + (data.error_description || data.error || 'unknown error'));
+const ok = resp.statusCode < 400 && Boolean(data.access_token);
+const errMsg = ok ? null : (data.error_description || data.error || 'unknown error');
+await emitRequestLog({
+timestamp: new Date(),
+source: 'atlas_oauth',
+method: 'POST',
+url: ATLAS_OAUTH_TOKEN_URL,
+authMode: 'oauth',
+publicKey: null,
+clientId: opts.clientId || null,
+requestBody: { grant_type: 'client_credentials' },
+statusCode: resp.statusCode,
+durationMs: Date.now() - t0,
+ok: ok,
+error: errMsg
+});
+if (!ok) {
+throw new Error('OAuth2 token request failed (' + resp.statusCode + '): ' + errMsg);
 }
 cachedToken = data.access_token;
 return cachedToken;
@@ -1505,8 +1530,26 @@ if (bodyObj !== undefined) {
 req.body = JSON.stringify(bodyObj);
 }
 const fn = method === 'GET' ? http.get : (method === 'PATCH' ? http.patch : http.post);
+const t0 = Date.now();
 const resp = await fn.call(http, req);
 const data = parseJsonBody(resp);
+const ok = resp.statusCode < 400;
+const errDetail = ok ? null : (data.detail || data.reason || data.errorCode || JSON.stringify(data));
+await emitRequestLog({
+timestamp: new Date(),
+source: 'atlas_admin_api',
+method: method,
+url: url,
+path: path,
+authMode: resolvedAuthMode,
+publicKey: resolvedAuthMode === 'digest' ? (opts.publicKey || null) : null,
+clientId: resolvedAuthMode === 'oauth' ? (opts.clientId || null) : null,
+requestBody: bodyObj !== undefined ? bodyObj : null,
+statusCode: resp.statusCode,
+durationMs: Date.now() - t0,
+ok: ok,
+error: errDetail
+});
 if (resp.statusCode === 403) {
 throw new Error(
 'Atlas Admin API returned 403 Forbidden for ' + method + ' ' + path +
@@ -1514,8 +1557,7 @@ throw new Error(
 );
 }
 if (resp.statusCode >= 400) {
-const detail = data.detail || data.reason || data.errorCode || JSON.stringify(data);
-throw new Error('Atlas Admin API error (' + resp.statusCode + ') on ' + method + ' ' + path + ': ' + detail);
+throw new Error('Atlas Admin API error (' + resp.statusCode + ') on ' + method + ' ' + path + ': ' + errDetail);
 }
 return data;
 }
@@ -1625,19 +1667,52 @@ return new Promise(function (resolve) {
 setTimeout(resolve, ms);
 });
 }
-async function postWebhook(http, webhookUrl, body, retryDelayMs) {
+function redactWebhookUrl(url) {
+const s = String(url || '');
+const m = s.match(/^(https?:\/\/[^/?#]+)(\/[^/?#]*)?/i);
+if (!m) return '[REDACTED]';
+return m[1] + (m[2] || '') + '/[REDACTED]';
+}
+async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
 const req = {
 url: webhookUrl,
 headers: { 'Content-Type': ['application/json'] },
 body: JSON.stringify(body)
 };
+const onRequest = meta && typeof meta.onRequest === 'function' ? meta.onRequest : null;
+const safeUrl = redactWebhookUrl(webhookUrl);
+async function logAttempt(attempt, status, durationMs) {
+if (!onRequest) return;
+const ok = status >= 200 && status < 300;
+try {
+await onRequest({
+timestamp: new Date(),
+source: 'webhook',
+channel: (meta && meta.channel) || 'generic',
+notificationType: (meta && meta.notificationType) || 'unknown',
+method: 'POST',
+url: safeUrl,
+requestBody: body,
+statusCode: status,
+durationMs: durationMs,
+attempt: attempt,
+ok: ok,
+error: ok ? null : 'Webhook HTTP ' + status
+});
+} catch (e) {
+}
+}
+let t0 = Date.now();
 let res = await http.post(req);
 let status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+await logAttempt(1, status, Date.now() - t0);
 if (status === 429 || status >= 500) {
 const delay = typeof retryDelayMs === 'number' ? retryDelayMs : 1500;
 if (delay > 0) await sleep(delay);
+t0 = Date.now();
 res = await http.post(req);
 status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+await logAttempt(2, status, Date.now() - t0);
 }
 if (status < 200 || status >= 300) {
 return { ok: false, statusCode: status, reason: 'Webhook HTTP ' + status };
@@ -1679,7 +1754,11 @@ detailLines: detailLines,
 fullText: fullText,
 genericPayload: { event: 'atlas_power_tools_run', summary: summary, highlights: highlights }
 });
-const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+onRequest: opts.onRequest,
+channel: channel,
+notificationType: 'run_summary'
+});
 if (!postRes.ok) {
 return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
 }
@@ -1728,7 +1807,11 @@ daysRemaining: built.daysRemaining,
 expiresAt: opts.expiresAt
 }
 });
-const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+onRequest: opts.onRequest,
+channel: channel,
+notificationType: 'client_secret_expiry'
+});
 if (!postRes.ok) {
 return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
 }
@@ -1771,7 +1854,11 @@ eventCount: events.length,
 events: events
 }
 });
-const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+onRequest: opts.onRequest,
+channel: channel,
+notificationType: 'daily_digest'
+});
 if (!postRes.ok) {
 return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
 }
@@ -2578,13 +2665,116 @@ previewUpcomingEvents: previewUpcomingEvents,
 getAuditHistory: getAuditHistory
 };
 }};
+_m["stateStore"]={l:0,e:null,f:function(require,module,exports){
+function createStateStore(mongodbService, dbName, retentionDays) {
+if (!mongodbService) {
+return {
+enabled: false,
+pruneExpired: async function () { return { runs: 0, executions: 0, locks: 0, apiRequests: 0 }; },
+getExistingLockKeys: async function () { return []; },
+recordLockKeys: async function () {},
+insertRun: async function () {},
+insertExecutions: async function () {},
+insertApiRequest: async function () {},
+queryAuditHistory: async function () { return { runs: [], executions: [], apiRequests: [], note: 'No state cluster linked' }; }
+};
+}
+const db = mongodbService.db(dbName || 'atlas_power_tools');
+const runsCol = db.collection('runs');
+const executionsCol = db.collection('executions');
+const locksCol = db.collection('locks');
+const apiRequestsCol = db.collection('api_requests');
+const ttlSeconds = Math.max(1, retentionDays || 90) * 86400;
+return {
+enabled: true,
+pruneExpired: async function (now) {
+const at = now instanceof Date ? now : new Date(now || Date.now());
+const auditCut = new Date(at.getTime() - ttlSeconds * 1000);
+const lockCut = new Date(at.getTime() - 7 * 86400000);
+try {
+const r = await runsCol.deleteMany({ startedAt: { $lt: auditCut } });
+const e = await executionsCol.deleteMany({ timestamp: { $lt: auditCut } });
+const l = await locksCol.deleteMany({ createdAt: { $lt: lockCut } });
+const a = await apiRequestsCol.deleteMany({ timestamp: { $lt: auditCut } });
+return {
+runs: (r && r.deletedCount) || 0,
+executions: (e && e.deletedCount) || 0,
+locks: (l && l.deletedCount) || 0,
+apiRequests: (a && a.deletedCount) || 0
+};
+} catch (err) {
+return { error: err && err.message ? err.message : String(err) };
+}
+},
+getExistingLockKeys: async function (bucketKeys, extraLockKeys) {
+const clauses = [];
+if (Array.isArray(bucketKeys) && bucketKeys.length > 0) {
+clauses.push({ bucketKey: { $in: bucketKeys } });
+} else if (!Array.isArray(bucketKeys) && bucketKeys) {
+clauses.push({ bucketKey: bucketKeys });
+}
+if (Array.isArray(extraLockKeys) && extraLockKeys.length > 0) {
+clauses.push({ _id: { $in: extraLockKeys } });
+}
+if (clauses.length === 0) return [];
+const filter = clauses.length === 1 ? clauses[0] : { $or: clauses };
+const docs = await locksCol.find(filter, { lockKey: 1, _id: 1 }).toArray();
+return docs.map(function (d) { return d.lockKey || d._id; });
+},
+recordLockKeys: async function (entries, fallbackBucketKey) {
+if (!entries || entries.length === 0) return;
+const now = new Date();
+const docs = entries.map(function (entry) {
+const isObj = entry && typeof entry === 'object';
+const k = isObj ? entry.lockKey : entry;
+const bk = (isObj && entry.bucketKey) ? entry.bucketKey : fallbackBucketKey;
+return { _id: k, lockKey: k, bucketKey: bk, createdAt: now };
+});
+try {
+await locksCol.insertMany(docs, { ordered: false });
+} catch (e) {
+}
+},
+insertRun: async function (doc) {
+await runsCol.insertOne(doc);
+},
+insertExecutions: async function (docs) {
+if (!docs || docs.length === 0) return;
+await executionsCol.insertMany(docs);
+},
+insertApiRequest: async function (doc) {
+if (!doc) return;
+try {
+await apiRequestsCol.insertOne(doc);
+} catch (e) {
+}
+},
+queryAuditHistory: async function (opts) {
+const days = Math.min(Math.max((opts && opts.days) || 7, 1), 90);
+const since = new Date(Date.now() - days * 86400000);
+const execFilter = { timestamp: { $gte: since } };
+if (opts && opts.projectId) execFilter.projectId = opts.projectId;
+if (opts && opts.clusterName) execFilter.clusterName = opts.clusterName;
+if (opts && opts.status) execFilter.status = opts.status;
+const runs = await runsCol.find({ startedAt: { $gte: since } }).sort({ startedAt: -1 }).limit(50).toArray();
+const executions = await executionsCol.find(execFilter).sort({ timestamp: -1 }).limit(200).toArray();
+const apiRequests = await apiRequestsCol.find({ timestamp: { $gte: since } }).sort({ timestamp: -1 }).limit(100).toArray();
+return { runs: runs, executions: executions, apiRequests: apiRequests };
+}
+};
+}
+module.exports = {
+createStateStore
+};
+}};
 function safeLog(fnName, event, data) {
 var redact = __req("securityPolicy").redactSecrets;
 console.log(JSON.stringify(redact({ fn: fnName, event: event, data: data || {} })));
 }
-function buildApiRuntime(context) {
+function buildApiRuntime(context, stateStore) {
 var config = Object.assign({}, __req("constants").DEFAULT_CONFIG, context.values.get("SCHEDULER_CONFIG") || {});
 var presets = context.values.get("SCHEDULER_PRESETS") || {};
+var st = stateStore || buildStateStore(context, config);
 var api = __req("atlasApiClient").createAtlasApiClient({
 http: context.http,
 orgId: context.values.get("ATLAS_ORG_ID"),
@@ -2593,11 +2783,26 @@ apiVersion: config.atlasApiVersion || "2025-03-12",
 clientId: context.values.get("ATLAS_CLIENT_ID"),
 clientSecret: context.values.get("ATLAS_CLIENT_SECRET"),
 publicKey: context.values.get("ATLAS_PUBLIC_KEY"),
-privateKey: context.values.get("ATLAS_PRIVATE_KEY")
+privateKey: context.values.get("ATLAS_PRIVATE_KEY"),
+onRequest: st && st.enabled ? st.insertApiRequest : null
 });
-return { config: config, presets: presets, api: api };
+return { config: config, presets: presets, api: api, stateStore: st };
+}
+function buildStateStore(context, config) {
+var mdbService = null;
+try {
+mdbService = context.services.get(config.stateServiceName || "mongodb-atlas");
+} catch (e) {
+mdbService = null;
+}
+return __req("stateStore").createStateStore(
+mdbService,
+config.stateDbName || "atlas_power_tools",
+config.auditRetentionDays || 90
+);
 }
 var rt = buildApiRuntime(context);
+var stateStore = rt.stateStore;
 var opts = options || {};
 safeLog("previewUpcomingEvents", "start", { days: opts.days || 7 });
 try {
