@@ -6,6 +6,11 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 **Re-run rule:** when a fix or enhancement changes behavior a test depends on, every affected test is set to `Untested` until it is re-run. Its last result stays in the Results Log.
 
+**Execution rules (apply to every live test):**
+- Always target the immediate next 5-minute cycle, and run tests in parallel on `test-m10` only where the actions don't conflict.
+- Confirm each result against all four sources: the Atlas **Project Activity Feed**, the live **cluster configuration**, the `atlas_power_tools` audit (`runs`, `executions`, `api_requests`), and **Slack** delivery.
+- Record the run ID, the Atlas feed entry, and the cluster state in the Results Log before marking a test Pass.
+
 **Test environment (current retest run, v1.0.21):** Cloud `AWS`, Region `ap-south-1` (`aws-ap-south-1` / `AP_SOUTH_1`), Timezone `Asia_Kolkata`, Tag prefix `schd_`, Trigger cadence `*/5 * * * *` (`windowMinutes: 5`), Notification channel `Slack`, State project `atlas-power-tools`, State DB `atlas_power_tools`, Runtime SA `atlas-power-tools-runtime` (prior 1.0.7–1.0.19 run used `sched_`, `*/15`, Google Chat, and `atlas-scheduler`; its record is preserved in the Results Log).
 
 ---
@@ -15,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 0 |
+| Passed | 1 |
 | Partial Pass | 0 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 43 |
+| Untested | 42 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **0 / 43 passed (0%); 43 untested (reset for 1.0.20 `schd_` + 5-min + Slack retest)** |
+| **Coverage** | **1 / 43 passed (2%); 42 untested (restart from T01 on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -32,9 +37,9 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 | ID | Priority | Phase | Test Case | Status | Version | Tested tags | Evidence / Notes |
 |---|---|---|---|---|---|---|---|
-| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Untested | — | — | — |
+| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-power-tools` / `scheduler-e2e-test` projects, their clusters, and old runtime Service Accounts / keys | Untested | — | — | — |
 | `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `power-tools-e2e-test` project with M10 `test-m10` | Untested | — | — | — |
-| `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k bytes) | Untested | — | — | — |
+| `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k bytes) | Pass | 2026-12-15 | 123/123 pass; `runScheduler.js` 99,914 B (< 100k) | — |
 | `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, Slack webhook, outbound IPs) | Untested | — | — | — |
 | `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `power-tools-state`, 5 functions, Values, Secrets, `*/5` trigger | Untested | — | — | — |
 | `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `power-tools-e2e-test` only | Untested | — | — | — |
@@ -83,10 +88,10 @@ This is the living end-to-end manual test plan for validating **every feature** 
 ## Phase 0 — Clean Slate & Prerequisites
 
 ### `T01` — Clean previous installation
-1. In Atlas UI, open any existing `atlas-scheduler` project.
-2. Terminate `power-tools-state` (and any other clusters in that project), then delete the project.
-3. Under Organization → Access Manager, revoke any old `atlas-scheduler-runtime*` Service Accounts and old install-time API keys.
-- **Pass:** No `atlas-scheduler` project or stale `atlas-scheduler-runtime` Service Account exists.
+1. In Atlas UI, open `atlas-power-tools`, `power-tools-e2e-test`, and any leftover `scheduler-e2e-test` / `atlas-scheduler` project.
+2. Terminate every cluster in those projects (`power-tools-state`, `scheduler-state`, `test-m10`), then delete the projects.
+3. Under Organization → Access Manager, delete stale `atlas-scheduler-runtime*` and `atlas-power-tools-runtime` Service Accounts, and revoke old install-time API keys.
+- **Pass:** No `atlas-scheduler`, `atlas-power-tools`, `scheduler-e2e-test`, or `power-tools-e2e-test` project remains from earlier runs, and no stale runtime Service Account exists. The new `power-tools-e2e-test` is created in `T02`.
 
 ### `T02` — Create install-time key & test cluster
 1. Create a Programmatic API Key with **Organization Owner** and add **only your laptop's current public IP** to its IP Access List. (Never stored in Atlas Secrets.)
@@ -99,7 +104,7 @@ git log -1 --oneline
 npm test
 npm run build
 ```
-- **Pass:** All unit tests pass with 0 failures; all 5 bundles in `atlas-app/functions/*.js` build under 100,000 characters.
+- **Pass:** All unit tests pass with 0 failures; all 5 bundles in `atlas-app/functions/*.js` build under 100,000 UTF-8 bytes (App Services limit).
 
 ---
 
@@ -113,18 +118,18 @@ npm run install:atlas
 At the prompts:
 - Organization ID + Org Owner Public & Private keys
 - Cloud provider & an M0-capable region
-- Runtime auth: `[1]` (Create new OAuth2 Service Account `atlas-scheduler-runtime`)
+- Runtime auth: `[1]` (Create new OAuth2 Service Account `atlas-power-tools-runtime`)
 - Default timezone (e.g., `Asia_Kolkata` or `UTC`)
-- Notification channel (Slack / Google Chat / Teams / Discord / Generic / Skip)
+- Notification channel: Slack, using the webhook in `~/.atlas-scheduler-slack-webhook` (never print it)
 - Confirm outbound IP addresses are displayed with the official MongoDB docs link and bulk-added to the Service Account.
 - **Pass:** Installer exits `0` after deploying in a single atomic draft and verifying all resources.
 
 ### `T05` — Verify Atlas resources
-In Atlas UI → `atlas-scheduler` project:
+In Atlas UI → `atlas-power-tools` project:
 - M0 cluster `power-tools-state` is `IDLE` and linked as `mongodb-atlas`.
 - 5 functions exist: `runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`.
-- Values exist: `ATLAS_ORG_ID`, `SCHEDULER_CONFIG` (`dryRun: true`, `windowMinutes: 15`, `autoCleanupOneTimeTags: true`), `SCHEDULER_PRESETS`, `SCHEDULER_VERSION`.
-- Secrets exist: `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET` (and `WEBHOOK_URL` if configured).
+- Values exist: `ATLAS_ORG_ID`, `SCHEDULER_CONFIG` (`dryRun: true`, `windowMinutes: 5`, `autoCleanupOneTimeTags: true`), `SCHEDULER_PRESETS`, `SCHEDULER_VERSION`.
+- Secrets exist: `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, and `WEBHOOK_URL` (Slack).
 - Trigger `atlasPowerToolsTrigger` is enabled on `*/5 * * * *`.
 - **Pass:** All resources present and match expected values.
 
@@ -137,11 +142,11 @@ In Atlas UI → Functions → `previewUpcomingEvents`, run:
 ```js
 exports({ days: 7 })
 ```
-- **Pass:** Returns JSON with `summary.clustersScanned >= 1`, includes `test-m10`, automatically excludes `atlas-scheduler` M0, and returns no `403`.
+- **Pass:** Returns JSON with `summary.clustersScanned >= 1`, includes `test-m10`, excludes the state cluster `power-tools-state`, and returns no `403`.
 
 ### `T08` — Secret redaction
-Inspect Atlas Function Logs for `previewUpcomingEvents` and `runScheduler`, and inspect `atlas_scheduler` documents.
-- **Pass:** Zero API keys, OAuth tokens, client secrets, or webhook URLs appear anywhere.
+Inspect Atlas Function Logs for `previewUpcomingEvents` and `runScheduler`, and inspect `atlas_power_tools` documents (`runs`, `executions`, `locks`, `api_requests`).
+- **Pass:** Zero API keys, OAuth tokens, client secrets, private keys, or webhook URLs appear anywhere. `api_requests` stores request bodies and the public key only, never the private key.
 
 ---
 
@@ -167,8 +172,8 @@ Run `getAuditHistory` with filters:
 ```js
 exports({ days: 1, clusterName: "test-m10", status: "dry_run" })
 ```
-Check indexes on `atlas_scheduler.runs`, `executions`, `locks`.
-- **Pass:** Filtered results match; TTL indexes exist (`runs`/`executions`: 90d, `locks`: 7d).
+Check indexes on `atlas_power_tools.runs`, `executions`, `locks`, `api_requests`.
+- **Pass:** Filtered results match; TTL indexes exist (`runs`/`executions`/`api_requests`: 90d, `locks`: 7d).
 
 ### `T12` — Pure-JS Timezone & DST
 Test `schd_tz` with `Asia_Kolkata`, `America_New_York`, and `UTC+05.30`, and run `previewUpcomingEvents({ days: 7, outputTimezone: "Asia_Kolkata" })`.
@@ -236,9 +241,9 @@ Test `scale search +1` / `scale search_nodes` (mark `N/A` if no dedicated Search
 
 ### `T42` — Bounded catch-up & partial-failure retry (`catchUpWindowMinutes`)
 1. With `dryRun: false` and `catchUpWindowMinutes: 60`, set a `ONCE` rule whose scheduled time is 15–30 minutes in the past (still inside the 60-minute catch-up window, with no lock recorded yet).
-2. Wait for the next 15-minute run.
+2. Wait for the next 5-minute run.
 3. Verify the missed rule executes (`isCatchUp: true`, `scheduledBucketKey` set to the original bucket) and writes a lock keyed by `scheduledBucketKey`.
-4. Wait for the following 15-minute run and verify the already-succeeded rule is **not** retried (`actionsApplied: 0`, `skippedCount: 0`).
+4. Wait for the following 5-minute run and verify the already-succeeded rule is **not** retried (`actionsApplied: 0`, `skippedCount: 0`).
 - **Pass:** Failed/missed action inside `catchUpWindowMinutes` is automatically caught up; once succeeded, its lock prevents any retry in subsequent cycles. (Multi-cluster 3-succeed/2-fail partial failure and expiry boundary are also covered by unit tests.)
 
 ## Phase 5 — Live Mutations: Pause, Resume & Patch
@@ -301,20 +306,22 @@ Add `schd_broken` = `NOT_A_VALID_RULE` alongside `schd_valid` = `scale M20@DAILY
 ## Phase 8 — Multi-Channel Notifications & Daily 9 AM Digest
 
 ### `T34` — Run summary webhook & `webhookMode`
-Configure an `https://` `WEBHOOK_URL` (e.g., Google Chat or Slack) and test `webhookMode: "actions_and_errors"`, `"all"`, `"errors_only"`, and `"off"`.
-- **Pass:** Formatted summary arrives in the configured channel when expected and stays silent when suppressed.
+Configure the Slack `https://` `WEBHOOK_URL` and test `webhookMode: "actions_and_errors"`, `"all"`, `"errors_only"`, and `"off"`.
+- **Pass:** Formatted summary arrives in Slack when expected and stays silent when suppressed. Each delivery attempt is recorded in `api_requests` with `source: "webhook"`.
 
 ### `T35` — Daily 9 AM 24-hour digest
-Set `dailyDigestEnabled: true`, `dailyDigestHour` to the current local hour in `defaultTimezone`, and run `runScheduler({})` **twice** in that hour.
-- **Pass:** Run 1 sends a 24-hour upcoming-events digest and writes `daily_digest:YYYY-MM-DD` lock. Run 2 sends no duplicate digest. Restore `dailyDigestHour: 9`.
+The digest fires only in the 5-minute bucket that contains `dailyDigestHour:00` in `defaultTimezone`. A manual run at any other minute sends nothing, so the test must use the scheduled trigger.
+1. Pick the next full hour `H` in `Asia_Kolkata`, and set `dailyDigestHour: H` in `SCHEDULER_CONFIG`.
+2. Let the trigger run at `H:00` (first run) and `H:05` (second run).
+- **Pass:** `H:00` run sends one 24-hour digest to Slack and writes `daily_digest:YYYY-MM-DD`. `H:05` run sends no duplicate. Restore `dailyDigestHour: 9`.
 
 ### `T36` — 5-function modular delegation
 Inspect Atlas Triggers → Logs after a `runScheduler` run.
 - **Pass:** Separate log entries appear for `runScheduler`, `evaluateAndApplyCluster`, and `sendNotifications`, all redacted.
 
 ### `T43` — Runtime client-secret expiry reminder
-With `clientSecretExpiresAt` inside the next 30 days and a Google Chat `WEBHOOK_URL`, wait for two `runScheduler` runs on the same local day (and one on the next day, if practical).
-- **Pass:** One Chat message on the first run names the expiry and tells the operator to re-run `npm run install:atlas`. The second run the same day sends no duplicate. A secret more than 30 days out sends nothing.
+With `clientSecretExpiresAt` inside the next 30 days and the Slack `WEBHOOK_URL`, wait for two `runScheduler` runs on the same local day (and one on the next day, if practical).
+- **Pass:** One Slack message on the first run names the expiry and tells the operator to re-run `npm run install:atlas`. The second run the same day sends no duplicate. A secret more than 30 days out sends nothing.
 
 ---
 
@@ -346,8 +353,8 @@ Terminate `test-m10` and delete `power-tools-e2e-test` (leave `atlas-power-tools
 
 ### `T41` — Rotate credentials & clean local files
 1. Revoke/delete the install-time Org Owner API key.
-2. **Rotate the Google Chat webhook** (the URL was printed in the terminal transcript during `T04`). Regenerate it in the Space settings, then update the `WEBHOOK_URL` secret in Atlas.
-3. Delete any temporary read-only state-DB user, its IP access entry, and `~/.atlas-scheduler-state-uri`.
+2. **Rotate the Slack webhook** if it was printed or pasted anywhere during the test. Regenerate it in the Slack app's Incoming Webhooks page, then update the `WEBHOOK_URL` secret in Atlas.
+3. Delete any temporary read-only state-DB user, its IP access entry, `~/.atlas-scheduler-state-uri`, and `~/.atlas-scheduler-test.env` (after the Org Owner key is revoked).
 - **Pass:** No stale credentials remain locally or in Atlas.
 
 ---
@@ -358,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 11:30 | `T03` | Pass | Restart from the beginning on 1.0.21 (`schd_` prefix, `*/5`, Slack, `atlas-power-tools` project, state cluster `power-tools-state`, test project `power-tools-e2e-test`). `npm test`: 123/123 pass; `runScheduler.js` 99,914 bytes. Pushed `d8177d5` (renames). Earlier `atlas-power-tools` and `scheduler-e2e-test` projects and their clusters were deleted by the user. New `power-tools-e2e-test` (`6b20d26186bd19f0d1c0dee9`) with `test-m10` (M10, AWS `AP_SOUTH_1`) created at 11:0x IST and provisioning. `T01` and `T02` are not yet marked Pass (waiting on deletion to finish and user go-ahead). Test plan corrected: progress table, stale `atlas-scheduler` and Google Chat references, 5-minute cadence, and the digest test (fires only in the `H:00` bucket) |
 | 2026-12-14 09:40 | `T40`, `T41` | Pass / Pass | Teardown. `test-m10` terminated (09:34 IST); project `scheduler-e2e-test` deleted. Read-only DB user `scheduler_readonly_check` and IP entry `104.30.164.1` removed from `atlas-scheduler`. Org Owner key `ajay-local-api-key` revoked. Local `~/.atlas-scheduler-test.env` and `~/.atlas-scheduler-state-uri` deleted. Still open for the user: regenerate the Google Chat webhook and update `WEBHOOK_URL` in Atlas. The `atlas-scheduler` project, its M0, and the `*/15` trigger remain (`dryRun: true`, no clusters to act on) |
 | 2026-12-14 09:30 | `T14`, `T35` | Pass / Pass | `T14`: 08:00 IST `t14_inline` (dry-run, M10 → M30) won over `sched_preset = weekday_scale` (no `peak_up` row recorded). `T35` re-test 2: 09:00 IST wrote `daily_digest:2026-12-14` once; 09:15 wrote nothing. Test tags on `test-m10` reduced to `sched_tz` |
 | 2026-12-14 00:05 | `T10`, `T35`, `T34` | Pass / Partial Pass / Partial Pass | (a) `errors_only` decision, confirmed by the user: the daily digest and client-secret reminder are intentionally not filtered by `errors_only` (they send under any mode except `off`). No code change. (b) 1.0.19 deployed (`dbd4fa7`, draft `6b1e9997e7b6f9c9420d79f1`, 18:42 IST); read-back: `schedulerVersion` 1.0.19, all five sources match the local build. (c) `T10`: global `dryRun` was `false` from 18:43 to about 23:59 IST with the cluster's `sched_dry_run = true`; the 19:15 dry-run result is in the `T10` row. The restore came late because the shell wait tool hung; no other project had a live execution in that window. (d) `T35` re-test 1 at 19:00 IST: no second digest lock, as expected on 1.0.19 (see `T35` row). Re-test 2 (09:00 IST on 14 Dec) pending. (e) `T34`: Slack, Teams, Discord, and generic remain untested. (f) Pending: `T14` inline-over-preset check at 08:00 IST on Mon 14 Dec (the `sched_preset` and `sched_t14_inline` tags are still on `test-m10`) |
