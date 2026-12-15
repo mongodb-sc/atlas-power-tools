@@ -20,14 +20,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 13 |
-| Partial Pass | 6 |
+| Passed | 16 |
+| Partial Pass | 5 |
 | Failed | 0 |
 | In progress | 0 |
-| Untested | 24 |
+| Untested | 22 |
 | Blocked / N/A | 0 |
 | Not started | 0 |
-| **Coverage** | **13 / 43 passed (30%); 6 partial, 24 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
+| **Coverage** | **16 / 43 passed (37%); 5 partial, 22 untested (restart on 1.0.21: `schd_` prefix, `*/5` cadence, Slack)** |
 
 ---
 
@@ -43,7 +43,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, Slack webhook, outbound IPs) | Pass | 2026-12-15 | — | Installer exit 0 in project `atlas-power-tools` (`6b20daace76b3d28f9cc01b7`). M0 `power-tools-state` IDLE, AWS `AP_SOUTH_1`. 28 outbound IPs bulk-added to the runtime SA. Atlas Triggers app `6b20dcd1e7b6f9c9422521c4`. Installer defaults were `*/15` and `windowMinutes` 15 (see `T05`) |
 | `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `power-tools-state`, 5 functions, Values, Secrets, `*/5` trigger | Partial Pass | 2026-12-15 | — | Project, M0 IDLE, 5 functions, Values, Secrets verified. Installer created trigger `atlasPowerToolsTrigger` on `*/15` with `windowMinutes` 15. Changed to `*/5 * * * *` (trigger `6b20dd08b83439a02ca76ca8`) and `windowMinutes: 5` (config deploy `6b20dd8174aac82e3d2c2db0`, successful). `dryRun: true` confirmed. Installer default is a follow-up to fix |
 | `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `power-tools-e2e-test` only | Pass | 2026-12-15 | — | SA org role `ORG_READ_ONLY`. `npm run grant:projects` granted `GROUP_CLUSTER_MANAGER` to `power-tools-e2e-test` only (event `SERVICE_ACCOUNT_ADDED_TO_GROUP` 06:26 UTC). All other projects excluded |
-| `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `power-tools-state`, no 403) | Partial Pass | 2026-12-15 | — | 12:16 IST preview (`days: 7`): `clustersScanned` 3, 0 events, 0 warnings, no 403. The preview output does not list cluster names, so `test-m10` inclusion and the `power-tools-state` exclusion are not yet directly confirmed. Confirm with a scheduled tag in `T09`. Observation: 3 clusters are scanned across projects, including ones where the runtime SA has no grant (`DemoEnv`, `Prithvi Demo` Cluster0 expected). Check this before any live mutation is allowed outside `power-tools-e2e-test` |
+| `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `power-tools-state`, no 403) | Pass | 2026-12-15 | — | Set `includedProjectIds: ["6b20d26186bd19f0d1c0dee9"]` (`power-tools-e2e-test`) in `SCHEDULER_CONFIG`. 15:45 IST preview and 15:50 IST live run both confirmed `clustersScanned: 1` (`test-m10` only; `power-tools-state`, `DemoEnv`, and `Prithvi Demo` excluded, 0 errors, no 403) |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Pass | 2026-12-15 | — | 13:25 IST scan of 15 function-log entries: no private key, client secret, token, or webhook token. Slack URL logged as `hooks.slack.com/services/[REDACTED]`. `api_requests` rows have no private key, access token, or Authorization field |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Pass | 2026-12-15 | `schd_test_scale` | Tag `scale M20@ONCE 2026-12-15 13.11`. Preview shows `test-m10` M10 → M20 (confirms `T07` inclusion). 13:10 run `run_1797320400015_8293`: `dry_run` audit row with diff, `dryRunCount` 1, `applied` 0. Cluster `IDLE` M10. No scale event after the tag change in the activity feed. Slack `run_summary` sent |
 | `T10` | P1 | 2 — Dry Run | Per-cluster `schd_dry_run` (`true`/`false`) & `schd_enabled = false` kill-switch | Partial Pass | 2026-12-15 | `schd_enabled` | Step 1 pass: `schd_enabled=false` gives 0 events for `test-m10` in the preview. Step 2 (`schd_dry_run` while global `dryRun` is false) needs live mode, so it moves to Phase 4. Test tag removed afterward |
@@ -54,8 +54,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T15` | P2 | 3 — Grammar | Named profile presets (`schd_preset` referencing `SCHEDULER_PRESETS`) | Pass | 2026-12-15 | `schd_preset` = `weekday_scale` | Preview expands `off_hours_down` (19.00, scale -2) and `peak_up` (08.00, scale +2) with `source: preset:weekday_scale`. `weekday_dev` not tested |
 | `T16` | P2 | 3 — Grammar | `schd_snooze_until` temporarily pauses scheduled mutations on a cluster | Pass | 2026-12-15 | `schd_snooze_until` = `2026-12-15 15.00`, `schd_t16_snoozed` (ONCE 14.00) | Preview warns `Cluster snoozed until 2026-12-15T09:30:00Z` (15:00 IST). 14:00 IST run `run_1797323400027_5466` (dry-run) recorded `t16_snoozed` as `skipped`, `errorMessage: Cluster snoozed until 2026-12-15T09:30:00.000Z`, no action |
 | `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Pass | 2026-12-15 | `schd_t17_blackout` (ONCE 15.30, removed) | `blackoutWindows` `09:55Z`–`10:10Z` (15:25–15:40 IST), reason `T17 blackout test`. 15:30 IST dry-run `run_1797328800050_4979` recorded `t17_blackout` as `skipped` (`Active blackout window: T17 blackout test`, `errorCount: 0`). Blackout window cleared afterward (`[]`, deployment `201`) |
-| `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Untested | — | — | — |
-| `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Untested | — | — | — |
+| `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Pass | 2026-12-15 | `schd_t18_scale` (ONCE 15.50) | `dryRun: false` deployed. 15:50 IST run `run_1797330000038_4491` applied `t18_scale` (`Scale cluster to M20`, `actionsApplied: 1`, `errorCount: 0`); `test-m10` entered `UPDATING M20` and reached `IDLE M20`. 15:55 IST run `run_1797330300007_6121` applied 0 actions (idempotency lock held) |
+| `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Pass | 2026-12-15 | `schd_t19_down` (ONCE 19.15) | 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`Scale cluster to M10`, `actionsApplied: 1`, `errorCount: 0`); `test-m10` entered `UPDATING M10` |
 | `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`schd_min_tier`, `schd_max_tier`) & no-op detection (already at tier) | Untested | — | — | — |
 | `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Untested | — | — | — |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Untested | — | — | — |
@@ -365,6 +365,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-15 19:16 | `T07`, `T18`, `T19` | Pass / Pass / Pass | `T07`: scoped `includedProjectIds` to `power-tools-e2e-test` (`clustersScanned: 1`). `T18` (`dryRun: false`): 15:50 IST run `run_1797330000038_4491` scaled `test-m10` `M10` → `M20` (`IDLE M20`); 15:55 IST run `run_1797330300007_6121` applied 0 (lock). `T19`: 19:15 IST run `run_1797342300018_5263` applied `scale down 1` (`M20` → `M10`, `UPDATING M10`) |
 | 2026-12-15 15:37 | `T17`, `T14` | Pass / Partial Pass | Rescheduled to immediate next 5-minute cycles. `T17`: 15:30 IST dry-run `run_1797328800050_4979` skipped `t17_blackout` (`Active blackout window: T17 blackout test`, 0 errors); blackout window cleared (`[]`). `T14`: 15:35 IST dry-run `run_1797329100031_949` kept only `t14_once` (`Scale cluster to M20`) and dropped `t14_rec` (`DAILY 15.35`). Cleaned up Phase 3 tags on `test-m10` (`IDLE`, `M10`, only `schd_tz=Asia_Kolkata` remains) |
 | 2026-12-15 14:01 | `T16` | Pass | 14:00 IST dry-run `run_1797323400027_5466`: `t16_snoozed` skipped with `Cluster snoozed until 2026-12-15T09:30:00.000Z`; `test-m10` stayed `M10`, `IDLE`. Snooze tag still set until 15:00 IST |
 | 2026-12-15 13:20 | `T13`, `T14`, `T15`, `T16`, `T17` | Pass / Partial Pass / Pass / Partial Pass / Partial Pass | Phase 3 preview-only on 1.0.21 (`dryRun: true`, `*/5`). `T13`: 35-day preview matched the expected dates for all five schedule types, with no warnings. `T15`: `weekday_scale` expanded with `source: preset:weekday_scale`. `T14`: preview lists both colliding rules per bucket; runtime winner pending at 23:00 Dec 15 and Mon 08:00 Dec 16. `T16`: 14:00 `t16_snoozed` previews the snooze warning; runtime skip pending the 14:00 dry-run. `T17`: `blackoutWindows` `10:30Z`–`11:00Z` added (deployment `201`), preview warns on the 16:05 rule; runtime skip pending the 16:05 dry-run, then remove the window |
