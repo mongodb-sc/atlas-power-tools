@@ -225,5 +225,39 @@ describe('patchBuilder', () => {
 
     const noop = buildSearchDeploymentPatch(dep, { type: 'scale', searchInstanceSize: 'S20_HIGHCPU_NVME', searchNodes: 2 });
     assert.equal(noop.isNoOp, true);
+
+    const empty = buildSearchDeploymentPatch({ specs: [] }, { type: 'scale', searchTierDelta: 1 });
+    assert.equal(empty.isNoOp, true);
+  });
+
+  it('handles non-dedicated clusters, region filters, diskIOPS, readOnly/analytics nodes, presets, and unknown action types', () => {
+    const { isDedicatedCluster } = require('../src/patchBuilder');
+    assert.equal(isDedicatedCluster(null), false);
+    assert.equal(isDedicatedCluster({ replicationSpecs: [] }), false);
+    assert.equal(isDedicatedCluster({ replicationSpecs: [{ regionConfigs: [{ providerName: 'TENANT', electableSpecs: { instanceSize: 'M0' } }] }] }), false);
+    assert.equal(isDedicatedCluster({ replicationSpecs: [{ regionConfigs: [{ providerName: 'AWS', electableSpecs: { instanceSize: 'M5' } }] }] }), false);
+
+    const c = sampleCluster();
+    c.replicationSpecs[0].regionConfigs[0].electableSpecs.diskIOPS = 3000;
+    c.replicationSpecs[0].regionConfigs.push({
+      providerName: 'AWS', regionName: 'EU_WEST_1', priority: 6,
+      electableSpecs: { instanceSize: 'M10', nodeCount: 3 }
+    });
+    const res = buildClusterPatch(c, {
+      type: 'scale', instanceSize: 'M20', regionName: 'US_EAST_1',
+      diskIOPS: 4000, readOnlyNodes: 2, analyticsNodes: 1
+    });
+    assert.equal(res.isNoOp, false);
+    assert.equal(res.patch.replicationSpecs[0].regionConfigs[0].electableSpecs.diskIOPS, 4000);
+    assert.equal(res.patch.replicationSpecs[0].regionConfigs[0].readOnlySpecs.nodeCount, 2);
+    assert.equal(res.patch.replicationSpecs[0].regionConfigs[0].analyticsSpecs.nodeCount, 1);
+    assert.equal(res.patch.replicationSpecs[0].regionConfigs[1].electableSpecs.instanceSize, 'M10');
+
+    const preset = buildClusterPatch(c, { type: 'preset', presetName: 'p', payload: { backupEnabled: true } });
+    assert.equal(preset.isNoOp, false);
+    assert.deepEqual(preset.patch, { backupEnabled: true });
+
+    const unknown = buildClusterPatch(c, { type: 'unknown' });
+    assert.equal(unknown.isNoOp, true);
   });
 });

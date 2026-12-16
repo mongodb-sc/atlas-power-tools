@@ -482,15 +482,17 @@ async function main() {
 
     // App Services can open a draft on a brand-new app (POST /drafts then returns 409).
     // Discard only that auto-draft; never discard a draft on a pre-existing app.
-    const clearLeftover = await P.clearDraftForFreshApp({
-      getDraft: () =>
-        appServicesFetch(token, `${base}/drafts`).catch((err) => {
-          if (/\(404\)/.test(err.message)) return null;
-          throw err;
-        }),
-      discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
-      appWasCreatedThisRun
-    });
+    const clearAutoDraft = () =>
+      P.clearDraftForFreshApp({
+        getDraft: () =>
+          appServicesFetch(token, `${base}/drafts`).catch((err) => {
+            if (/\(404\)/.test(err.message)) return null;
+            throw err;
+          }),
+        discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
+        appWasCreatedThisRun
+      });
+    const clearLeftover = await clearAutoDraft();
     if (clearLeftover.discarded) console.log(`Discarded auto-created draft ${clearLeftover.draftId} on the new Triggers app.`);
 
     const draft = await P.runInDeploymentDraft({
@@ -498,6 +500,8 @@ async function main() {
       discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
       deploy: (d, name) => appServicesFetch(token, `${base}/drafts/${d._id}/deployment`, { method: 'POST', body: { name } }),
       deployName: `Install atlas-power-tools v${pkg.version}`,
+      retryOnDraftExists: appWasCreatedThisRun,
+      clearDraft: clearAutoDraft,
       apply: async () => {
         console.log('\nApplying configuration to the Triggers app (draft)...');
 

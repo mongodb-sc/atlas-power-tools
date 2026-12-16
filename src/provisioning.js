@@ -88,16 +88,36 @@ async function upsertByName({ list, create, update, name, body, updateIfExists =
  * Creates a deployment draft, runs `apply(draft)`, deploys the draft on success,
  * and discards the draft on any failure so no half-applied state is left behind.
  */
-async function runInDeploymentDraft({ createDraft, discardDraft, deploy, apply, deployName }) {
+async function runInDeploymentDraft({
+  createDraft,
+  discardDraft,
+  deploy,
+  apply,
+  deployName,
+  retryOnDraftExists = false,
+  clearDraft = null,
+  maxCreateAttempts = 4,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+}) {
   let draft;
-  try {
-    draft = await createDraft();
-  } catch (err) {
-    throw new Error(
-      `Could not create an App Services deployment draft (${err.message}). ` +
-        'If the App Services UI has an unpublished draft open for this app, ' +
-        'discard it under Deployment in the Atlas UI and re-run the command.'
-    );
+  const attempts = retryOnDraftExists ? Math.max(1, maxCreateAttempts) : 1;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      draft = await createDraft();
+      break;
+    } catch (err) {
+      const isDraftConflict = /DraftAlreadyExists|\(409\)/.test(String(err && err.message));
+      if (retryOnDraftExists && isDraftConflict && attempt < attempts) {
+        if (clearDraft) await clearDraft().catch(() => {});
+        await sleep(2000);
+        continue;
+      }
+      throw new Error(
+        `Could not create an App Services deployment draft (${err.message}). ` +
+          'If the App Services UI has an unpublished draft open for this app, ' +
+          'discard it under Deployment in the Atlas UI and re-run the command.'
+      );
+    }
   }
   if (!draft || !draft._id) {
     throw new Error('App Services did not return a draft _id; aborting before any changes.');
@@ -127,7 +147,8 @@ async function runInDeploymentDraft({ createDraft, discardDraft, deploy, apply, 
  * @returns {Promise<{discarded: boolean, draftId: string|null}>}
  */
 async function clearDraftForFreshApp({ getDraft, discardDraft, appWasCreatedThisRun }) {
-  const existing = await getDraft();
+  const raw = await getDraft();
+  const existing = Array.isArray(raw) ? raw[0] : raw;
   if (!existing || !existing._id) return { discarded: false, draftId: null };
 
   if (!appWasCreatedThisRun) {

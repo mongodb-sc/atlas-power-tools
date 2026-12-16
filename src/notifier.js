@@ -7,8 +7,7 @@ function buildHighlights(executions) {
     const ex = list[i];
     const hasFallback = Array.isArray(ex.fallbackAttempts) && ex.fallbackAttempts.length > 0;
     const isPolicyBlock = ex.status === 'skipped' && ex.errorMessage && ex.errorMessage.indexOf('Blocked by security policy') === 0;
-    const isInteresting = ex.status === 'applied' || ex.status === 'error' || ex.status === 'dry_run' || isPolicyBlock || hasFallback;
-    if (!isInteresting) continue;
+    if (ex.status !== 'applied' && ex.status !== 'error' && ex.status !== 'dry_run' && !isPolicyBlock && !hasFallback) continue;
     highlights.push({
       projectName: ex.projectName,
       clusterName: ex.clusterName,
@@ -55,30 +54,21 @@ function buildChannelPayload(channel, parts) {
       )
     };
   }
-  if (channel === 'google_chat') {
-    return { text: parts.fullText };
-  }
-  if (channel === 'teams') {
-    return { title: parts.title, text: parts.fullText };
-  }
+  if (channel === 'google_chat') return { text: parts.fullText };
+  if (channel === 'teams') return { title: parts.title, text: parts.fullText };
   if (channel === 'discord') {
-    const content = parts.fullText.length > 1990 ? parts.fullText.slice(0, 1987) + '...' : parts.fullText;
-    return { content: content };
+    return { content: parts.fullText.length > 1990 ? parts.fullText.slice(0, 1987) + '...' : parts.fullText };
   }
   return parts.genericPayload;
 }
 
 function sleep(ms) {
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
 function redactWebhookUrl(url) {
-  const s = String(url || '');
-  const m = s.match(/^(https?:\/\/[^/?#]+)(\/[^/?#]*)?/i);
-  if (!m) return '[REDACTED]';
-  return m[1] + (m[2] || '') + '/[REDACTED]';
+  const m = String(url || '').match(/^(https?:\/\/[^/?#]+)(\/[^/?#]*)?/i);
+  return m ? m[1] + (m[2] || '') + '/[REDACTED]' : '[REDACTED]';
 }
 
 function readWebhookRespBody(res) {
@@ -89,49 +79,45 @@ function readWebhookRespBody(res) {
 }
 
 async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
-  const req = {
-    url: webhookUrl,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify(body)
-  };
+  const req = { url: webhookUrl, headers: { 'Content-Type': ['application/json'] }, body: JSON.stringify(body) };
   const onRequest = meta && typeof meta.onRequest === 'function' ? meta.onRequest : null;
   const safeUrl = redactWebhookUrl(webhookUrl);
-  async function logAttempt(attempt, status, respBody, durationMs, errMsg) {
-    if (!onRequest) return;
-    const ok = typeof status === 'number' && status >= 200 && status < 300;
-    try {
-      await onRequest({
-        timestamp: new Date(),
-        source: 'webhook',
-        channel: (meta && meta.channel) || 'generic',
-        notificationType: (meta && meta.notificationType) || 'unknown',
-        method: 'POST',
-        url: safeUrl,
-        requestBody: body,
-        statusCode: status,
-        responseBody: respBody,
-        durationMs: durationMs,
-        attempt: attempt,
-        ok: ok,
-        error: ok ? null : (errMsg || ('Webhook HTTP ' + status))
-      });
-    } catch (e) {
-      // Best-effort logging
-    }
-  }
 
   async function tryPost(attempt) {
     const t0 = Date.now();
+    let status = null;
+    let respBody = null;
+    let errMsg = null;
     try {
       const res = await http.post(req);
-      const status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
-      const respBody = readWebhookRespBody(res);
-      await logAttempt(attempt, status, respBody, Date.now() - t0, null);
-      return { status: status, error: null };
+      status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+      respBody = readWebhookRespBody(res);
     } catch (err) {
-      await logAttempt(attempt, null, null, Date.now() - t0, err.message);
-      return { status: null, error: err.message };
+      errMsg = err.message;
     }
+    const ok = typeof status === 'number' && status >= 200 && status < 300;
+    if (onRequest) {
+      try {
+        await onRequest({
+          timestamp: new Date(),
+          source: 'webhook',
+          channel: (meta && meta.channel) || 'generic',
+          notificationType: (meta && meta.notificationType) || 'unknown',
+          method: 'POST',
+          url: safeUrl,
+          requestBody: body,
+          statusCode: status,
+          responseBody: respBody,
+          durationMs: Date.now() - t0,
+          attempt: attempt,
+          ok: ok,
+          error: ok ? null : (errMsg || ('Webhook HTTP ' + status))
+        });
+      } catch (e) {
+        // Best-effort logging
+      }
+    }
+    return { ok: ok, status: status, error: errMsg };
   }
 
   let r = await tryPost(1);
@@ -140,37 +126,45 @@ async function postWebhook(http, webhookUrl, body, retryDelayMs, meta) {
     if (delay > 0) await sleep(delay);
     r = await tryPost(2);
   }
-  if (r.status === null) {
-    return { ok: false, statusCode: null, reason: r.error || 'Webhook network error' };
-  }
-  if (r.status < 200 || r.status >= 300) {
-    return { ok: false, statusCode: r.status, reason: 'Webhook HTTP ' + r.status };
+  if (!r.ok) {
+    return { ok: false, statusCode: r.status, reason: r.error || ('Webhook HTTP ' + r.status) };
   }
   return { ok: true, statusCode: r.status };
 }
 
-async function sendWebhookNotification(opts) {
+async function deliverChannelNotification(opts, notificationType, parts, extraResult) {
   const webhookUrl = opts.webhookUrl;
-  const mode = opts.webhookMode || 'actions_and_errors';
-  const summary = opts.summary;
   const http = opts.http;
-  const highlights = buildHighlights(opts.executions);
-
-  if (!webhookUrl || mode === 'off' || !http) return { sent: false };
+  if (!webhookUrl || !http) return { sent: false };
   if (webhookUrl.indexOf('https://') !== 0) {
     return { sent: false, reason: 'WEBHOOK_URL must use https://' };
   }
+  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
+  const body = buildChannelPayload(channel, parts);
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
+    onRequest: opts.onRequest,
+    channel: channel,
+    notificationType: notificationType
+  });
+  if (!postRes.ok) {
+    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
+  }
+  return Object.assign({ sent: true, channel: channel }, extraResult);
+}
 
+async function sendWebhookNotification(opts) {
+  const mode = opts.webhookMode || 'actions_and_errors';
+  if (!opts.webhookUrl || mode === 'off' || !opts.http) return { sent: false };
+  const summary = opts.summary;
+  const highlights = buildHighlights(opts.executions);
   const hasActions = (summary.actionsApplied || 0) > 0 || (summary.dryRunCount || 0) > 0;
   const hasErrors = (summary.errorCount || 0) > 0;
-  const hasPolicyBlocksOrFallbacks = highlights.some(function (h) {
+  const hasPolicyOrFallback = highlights.some(function (h) {
     return h.fallbackCount > 0 || (h.errorMessage && h.errorMessage.indexOf('Blocked by security policy') === 0);
   });
+  if (mode === 'errors_only' && !hasErrors && !hasPolicyOrFallback) return { sent: false };
+  if (mode === 'actions_and_errors' && !hasActions && !hasErrors && !hasPolicyOrFallback) return { sent: false };
 
-  if (mode === 'errors_only' && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
-  if (mode === 'actions_and_errors' && !hasActions && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
-
-  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
   const title = 'Atlas Power Tools Run' + (summary.dryRun ? ' (DRY RUN)' : '');
   const summaryText =
     title + ' | Bucket: ' + summary.bucketKey +
@@ -179,27 +173,16 @@ async function sendWebhookNotification(opts) {
     ' | DryRun: ' + summary.dryRunCount +
     ' | Skipped: ' + summary.skippedCount +
     ' | Errors: ' + summary.errorCount;
-
   const detailLines = highlights.slice(0, 15).map(formatHighlightLine);
   const fullText = detailLines.length > 0 ? summaryText + '\n' + detailLines.join('\n') : summaryText;
 
-  const body = buildChannelPayload(channel, {
+  return deliverChannelNotification(opts, 'run_summary', {
     title: title,
     summaryText: summaryText,
     detailLines: detailLines,
     fullText: fullText,
     genericPayload: { event: 'atlas_power_tools_run', summary: summary, highlights: highlights }
-  });
-
-  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
-    onRequest: opts.onRequest,
-    channel: channel,
-    notificationType: 'run_summary'
-  });
-  if (!postRes.ok) {
-    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
-  }
-  return { sent: true, channel: channel, highlightCount: highlights.length };
+  }, { highlightCount: highlights.length });
 }
 
 function buildClientSecretExpiryReminder(opts) {
@@ -212,31 +195,22 @@ function buildClientSecretExpiryReminder(opts) {
   const msLeft = exp.getTime() - now.getTime();
   if (msLeft > reminderDays * 86400000) return null;
   const days = Math.ceil(msLeft / 86400000);
-  let whenText;
-  if (msLeft <= 0) whenText = 'has expired';
-  else if (days === 1) whenText = 'expires in 1 day';
-  else whenText = 'expires in ' + days + ' days';
+  const whenText = msLeft <= 0 ? 'has expired' : (days === 1 ? 'expires in 1 day' : 'expires in ' + days + ' days');
   const when = (opts && opts.expiresLocal) || exp.toISOString();
-  const text =
-    'Atlas Power Tools runtime client secret ' + whenText + ' (' + when + '). ' +
-    'Re-run npm run install:atlas before then so scheduled scaling keeps working. ' +
-    'The installer reuses the service account and stores a new secret.';
-  return { daysRemaining: days, text: text };
+  return {
+    daysRemaining: days,
+    text: 'Atlas Power Tools runtime client secret ' + whenText + ' (' + when + '). ' +
+      'Re-run npm run install:atlas before then so scheduled scaling keeps working. ' +
+      'The installer reuses the service account and stores a new secret.'
+  };
 }
 
 async function sendClientSecretExpiryReminder(opts) {
-  const webhookUrl = opts.webhookUrl;
-  const http = opts.http;
-  if (!webhookUrl || !http || opts.webhookMode === 'off') return { sent: false };
-  if (webhookUrl.indexOf('https://') !== 0) {
-    return { sent: false, reason: 'WEBHOOK_URL must use https://' };
-  }
+  if (!opts.webhookUrl || !opts.http || opts.webhookMode === 'off') return { sent: false };
   const built = buildClientSecretExpiryReminder(opts);
   if (!built) return { sent: false };
-
-  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
   const title = 'Atlas Power Tools client secret expiry';
-  const body = buildChannelPayload(channel, {
+  return deliverChannelNotification(opts, 'client_secret_expiry', {
     title: title,
     summaryText: built.text,
     detailLines: [],
@@ -246,51 +220,28 @@ async function sendClientSecretExpiryReminder(opts) {
       daysRemaining: built.daysRemaining,
       expiresAt: opts.expiresAt
     }
-  });
-  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
-    onRequest: opts.onRequest,
-    channel: channel,
-    notificationType: 'client_secret_expiry'
-  });
-  if (!postRes.ok) {
-    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
-  }
-  return { sent: true, channel: channel, daysRemaining: built.daysRemaining };
+  }, { daysRemaining: built.daysRemaining });
 }
 
 async function sendDailyDigestNotification(opts) {
-  const webhookUrl = opts.webhookUrl;
-  const http = opts.http;
-  if (!webhookUrl || !http) return { sent: false };
-  if (webhookUrl.indexOf('https://') !== 0) {
-    return { sent: false, reason: 'WEBHOOK_URL must use https://' };
-  }
-
-  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
   const tz = opts.timezone || 'UTC';
   const dateKey = opts.dateKey || '';
   const events = Array.isArray(opts.events) ? opts.events : [];
   const title = 'Atlas Power Tools Daily Digest (' + dateKey + ', next 24h)';
-  const summaryText =
-    title + ' | Timezone: ' + tz + ' | Scheduled events: ' + events.length;
-
+  const summaryText = title + ' | Timezone: ' + tz + ' | Scheduled events: ' + events.length;
   const detailLines = events.length > 0
     ? events.slice(0, 25).map(function (ev) {
         return '• ' + ev.scheduledLocal + ' — ' + ev.projectName + '/' + ev.clusterName +
           ' (' + ev.ruleName + '): ' + ev.actionSummary;
       })
     : ['No scheduled cluster events in the next 24 hours.'];
+  if (events.length > 25) detailLines.push('...and ' + (events.length - 25) + ' more event(s).');
 
-  if (events.length > 25) {
-    detailLines.push('...and ' + (events.length - 25) + ' more event(s).');
-  }
-
-  const fullText = summaryText + '\n' + detailLines.join('\n');
-  const body = buildChannelPayload(channel, {
+  return deliverChannelNotification(opts, 'daily_digest', {
     title: title,
     summaryText: summaryText,
     detailLines: detailLines,
-    fullText: fullText,
+    fullText: summaryText + '\n' + detailLines.join('\n'),
     genericPayload: {
       event: 'atlas_power_tools_daily_digest',
       dateKey: dateKey,
@@ -298,17 +249,7 @@ async function sendDailyDigestNotification(opts) {
       eventCount: events.length,
       events: events
     }
-  });
-
-  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs, {
-    onRequest: opts.onRequest,
-    channel: channel,
-    notificationType: 'daily_digest'
-  });
-  if (!postRes.ok) {
-    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
-  }
-  return { sent: true, channel: channel, eventCount: events.length };
+  }, { eventCount: events.length });
 }
 
 const NOTIFICATION_SENDERS = {

@@ -135,6 +135,18 @@ describe('securityPolicy', () => {
     assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: -1 }, deployment, bounds).allowed, false);
     assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: 2 }, deployment, bounds).allowed, true);
     assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: 3 }, deployment, bounds).allowed, false);
+
+    // Low-CPU ladder & empty deployment specs & direct validateActionAgainstPolicy
+    const lowDep = { specs: [{ instanceSize: 'S40_LOWCPU_NVME', nodeCount: 2 }] };
+    const lowBounds = { searchMinTier: 'S30_LOWCPU_NVME', searchMaxTier: 'S50_LOWCPU_NVME' };
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchTierDelta: 2 }, lowDep, lowBounds).allowed, false);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'scale', searchInstanceSize: 'S60_LOWCPU_NVME' }, { specs: [] }, lowBounds).allowed, false);
+    assert.equal(validateSearchActionAgainstPolicy({ type: 'pause' }, lowDep, lowBounds).allowed, true);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', searchInstanceSize: 'S60_HIGHCPU_NVME' }, DEFAULT_CONFIG, {}, bounds).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M200' }, DEFAULT_CONFIG, {}).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', analyticsInstanceSize: 'M200' }, DEFAULT_CONFIG, {}).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', autoScaling: { enabled: true, maxInstanceSize: 'M200' } }, DEFAULT_CONFIG, {}).allowed, false);
+    assert.deepEqual(redactSecrets([{ apiKey: 'secret', ok: 1 }]), [{ apiKey: '[REDACTED]', ok: 1 }]);
   });
 
   it('detects protected production clusters via protectedTags', () => {

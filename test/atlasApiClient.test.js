@@ -131,4 +131,67 @@ describe('atlasApiClient', () => {
     assert.equal(logged[1].responseBody.errorCode, 'OUT_OF_CAPACITY');
     assert.match(logged[1].error, /No capacity for M20/);
   });
+
+  it('handles missing credentials, non-JSON responses, 403 errors, large response truncation, search endpoints, and network failures', async () => {
+    assert.throws(() => createAtlasApiClient({ http: {}, orgId: 'o' }), /No Atlas API credentials/);
+
+    const logged = [];
+    const bigPayload = { data: 'x'.repeat(17000) };
+    const http = makeHttpMock([
+      jsonResp(200, { access_token: 'tok', token_type: 'Bearer' }),
+      { statusCode: 200, body: { text: () => 'not-json-body' } },
+      jsonResp(200, bigPayload),
+      jsonResp(403, { detail: 'IP not allowed' })
+    ]);
+    const client = createAtlasApiClient({
+      http, authMode: 'auto', clientId: 'cid', clientSecret: 'csec', orgId: 'o',
+      onRequest: (e) => {
+        if (e.path === '/groups/p1/clusters/c1/search/deployment' && e.method === 'PATCH') throw new Error('logger boom');
+        logged.push(e);
+      }
+    });
+
+    const raw = await client.getSearchDeployment('p1', 'c1');
+    assert.equal(raw.raw, 'not-json-body');
+    await client.patchSearchDeployment('p1', 'c1', { specs: [] });
+    await assert.rejects(() => client.listProjects(), /403 Forbidden/);
+
+    const bigLog = logged.find((l) => l.responseBody && l.responseBody.truncated);
+    assert.equal(bigLog, undefined); // logger threw on PATCH, swallowed cleanly
+
+    // Test OAuth error and network errors
+    const errLogged = [];
+    const failOauth = createAtlasApiClient({
+      http: { post: async () => { throw new Error('ECONNRESET'); } },
+      authMode: 'oauth', clientId: 'cid', clientSecret: 'csec', orgId: 'o',
+      onRequest: (e) => errLogged.push(e)
+    });
+    await assert.rejects(() => failOauth.listProjects(), /ECONNRESET/);
+    assert.equal(errLogged[0].ok, false);
+    assert.equal(errLogged[0].statusCode, null);
+
+    const badOauth = createAtlasApiClient({
+      http: makeHttpMock([jsonResp(401, { error_description: 'bad secret' })]),
+      authMode: 'oauth', clientId: 'cid', clientSecret: 'bad', orgId: 'o'
+    });
+    await assert.rejects(() => badOauth.listProjects(), /OAuth2 token request failed \(401\): bad secret/);
+
+    const netFail = createAtlasApiClient({
+      http: { get: async () => { throw new Error('ETIMEDOUT'); } },
+      authMode: 'digest', publicKey: 'pub', privateKey: 'priv', orgId: 'o',
+      onRequest: (e) => errLogged.push(e)
+    });
+    await assert.rejects(() => netFail.listProjects(), /ETIMEDOUT/);
+    assert.equal(errLogged[1].error, 'ETIMEDOUT');
+
+    // Test >16KB truncation in onRequest
+    const truncLogged = [];
+    const truncClient = createAtlasApiClient({
+      http: makeHttpMock([jsonResp(200, bigPayload)]),
+      authMode: 'digest', publicKey: 'pub', privateKey: 'priv', orgId: 'o',
+      onRequest: (e) => truncLogged.push(e)
+    });
+    await truncClient.getSearchDeployment('p1', 'c1');
+    assert.equal(truncLogged[0].responseBody.truncated, true);
+  });
 });
