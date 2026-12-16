@@ -23,8 +23,11 @@ function isDedicatedCluster(cluster) {
   return true;
 }
 
+const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function setDotPath(target, dotPath, value) {
   const parts = dotPath.split('.');
+  if (parts.some((p) => FORBIDDEN_PATH_KEYS.has(p))) return;
   let cur = target;
   for (let i = 0; i < parts.length - 1; i++) {
     const k = parts[i];

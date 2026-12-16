@@ -344,13 +344,25 @@ if (head === 'ONCE') {
 if (tokens.length < 3) return { error: 'ONCE schedule requires YYYY-MM-DD HH.MM: ' + whenStr };
 const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(tokens[1]);
 if (!dm) return { error: 'Invalid date in ONCE schedule: ' + tokens[1] };
+const year = parseInt(dm[1], 10);
+const month = parseInt(dm[2], 10);
+const day = parseInt(dm[3], 10);
+const checkDate = new Date(Date.UTC(year, month - 1, day));
+if (
+month < 1 || month > 12 || day < 1 || day > 31 ||
+checkDate.getUTCFullYear() !== year ||
+checkDate.getUTCMonth() !== month - 1 ||
+checkDate.getUTCDate() !== day
+) {
+return { error: 'Invalid calendar date in ONCE schedule: ' + tokens[1] };
+}
 const time = parseTime(tokens[2]);
 if (!time) return { error: 'Invalid time in ONCE schedule: ' + tokens[2] };
 const sched = {
 type: 'ONCE',
-year: parseInt(dm[1], 10),
-month: parseInt(dm[2], 10),
-day: parseInt(dm[3], 10),
+year,
+month,
+day,
 hour: time.hour,
 minute: time.minute
 };
@@ -971,8 +983,10 @@ return false;
 }
 return true;
 }
+const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 function setDotPath(target, dotPath, value) {
 const parts = dotPath.split('.');
+if (parts.some((p) => FORBIDDEN_PATH_KEYS.has(p))) return;
 let cur = target;
 for (let i = 0; i < parts.length - 1; i++) {
 const k = parts[i];
