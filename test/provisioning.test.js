@@ -213,13 +213,34 @@ describe('runInDeploymentDraft', () => {
       (err) => /original/.test(err.message) && /failed to discard draft d3: cannot delete/.test(err.message)
     );
   });
+  it('retries DraftAlreadyExists on freshly created apps after clearing auto-draft', async () => {
+    let attempts = 0;
+    let cleared = 0;
+    const out = await runInDeploymentDraft({
+      createDraft: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('App Services POST /drafts failed (409): {"error_code":"DraftAlreadyExists"}');
+        return { _id: 'd_retry' };
+      },
+      discardDraft: async () => {},
+      deploy: async () => {},
+      apply: async () => 'ok',
+      deployName: 'install',
+      retryOnDraftExists: true,
+      clearDraft: async () => { cleared += 1; },
+      sleep: async () => {}
+    });
+    assert.equal(attempts, 2);
+    assert.equal(cleared, 1);
+    assert.equal(out.draftId, 'd_retry');
+  });
 });
 
 describe('clearDraftForFreshApp', () => {
-  it('discards the auto-created draft of an app this run just created', async () => {
+  it('discards the auto-created draft of an app this run just created (object or array response)', async () => {
     const discarded = [];
     const res = await clearDraftForFreshApp({
-      getDraft: async () => ({ _id: 'auto1', app: { name: 'Triggers' } }),
+      getDraft: async () => [{ _id: 'auto1', app: { name: 'Triggers' } }],
       discardDraft: async (d) => discarded.push(d._id),
       appWasCreatedThisRun: true
     });
